@@ -126,14 +126,22 @@ function sources(http, token) {
   for (const [region, hint] of Object.entries({ US:'en', GB:'en', CN:'zh', HK:'zh', TW:'zh', JP:'ja' })) {
     add('app-store-' + region, 'Apple App Store', region, async () => {
       const country = region.toLowerCase();
-      const data = await http('https://itunes.apple.com/' + country + '/rss/topfreeapplications/limit=25/json');
-      const genres = { '6016':'culture', '6014':'culture', '6008':'culture', '6012':'life', '6007':'life', '6013':'life', '6015':'finance', '6000':'finance', '6004':'sports' };
-      return data.feed.entry.map(app => ({
-        title: app['im:name'].label, key: app.id.attributes['im:id'],
-        url: app.id.label, description: app['im:artist'].label, hint,
-        published: app['im:releaseDate']?.label,
-        category: genres[app.category?.attributes?.['im:id']] ?? 'tech'
-      }));
+      try {
+        const data = await http('https://itunes.apple.com/' + country + '/rss/topfreeapplications/limit=25/json');
+        const genres = { '6016':'culture', '6014':'culture', '6008':'culture', '6012':'life', '6007':'life', '6013':'life', '6015':'finance', '6000':'finance', '6004':'sports' };
+        return data.feed.entry.map(app => ({
+          title: app['im:name'].label, key: app.id.attributes['im:id'],
+          url: app.id.label, description: app['im:artist'].label, hint,
+          published: app['im:releaseDate']?.label,
+          category: genres[app.category?.attributes?.['im:id']] ?? 'tech'
+        }));
+      } catch {
+        const data = await http('https://rss.marketingtools.apple.com/api/v2/' + country + '/apps/top-free/25/apps.json');
+        return data.feed.results.map(app => ({
+          title: app.name, key: app.id, url: app.url, description: app.artistName,
+          hint, published: app.releaseDate, category: 'tech'
+        }));
+      }
     });
   }
   return [...feeds.values()];

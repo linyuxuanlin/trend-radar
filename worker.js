@@ -39,7 +39,11 @@ export class TrendSnapshots {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/latest') {
-      if (await this.storage.getAlarm() === null) await this.storage.setAlarm(Date.now() + 1000);
+      let nextRefresh = await this.storage.getAlarm();
+      if (nextRefresh === null) {
+        nextRefresh = Date.now() + 1000;
+        await this.storage.setAlarm(nextRefresh);
+      }
       const records = await this.storage.list({ prefix: 'shard:' });
       if (records.size !== shardCount) return new Response(null, { status: 503 });
       const feeds = [...records.values()].flatMap(record => record.feeds);
@@ -47,7 +51,7 @@ export class TrendSnapshots {
       if (!updated || Date.now() - Date.parse(updated) > freshnessLimit) {
         return new Response(null, { status: 503 });
       }
-      return Response.json({ updated, feeds });
+      return Response.json({ updated, nextRefresh: new Date(nextRefresh).toISOString(), feeds });
     }
 
     const shard = Number(url.pathname.split('/').at(-1));
