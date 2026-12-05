@@ -1,0 +1,36 @@
+name: Refresh trend snapshots
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+concurrency:
+  group: trend-snapshot
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Load the previous snapshot
+        run: |
+          if git ls-remote --exit-code --heads origin snapshots; then
+            git fetch --depth=1 origin snapshots
+            git show FETCH_HEAD:public/data.json > public/data.json
+          fi
+      - name: Collect and validate
+        run: node scripts/collect.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publish the static snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f public/data.json
+          git commit -m 'Update trend snapshot'
+          git push --force origin HEAD:refs/heads/snapshots

@@ -1,0 +1,247 @@
+const copy = {
+  zh: {
+    title:'趋势雷达', intro:'追踪搜索热词和社区讨论，找到值得验证的 AI 产品方向。', discover:'发现趋势',
+    all:'全部趋势', ideas:'需求线索', categories:'类别分布', sources:'来源状态', more:'显示更多', search:'搜索趋势',
+    region:'所有地区', category:'所有类别', language:'所有语言', source:'所有来源', global:'全球社区',
+    signals:'趋势条目', feeds:'可用来源', markets:'覆盖地区', opportunities:'需求线索', total:'条结果',
+    ai:'人工智能', tech:'科技与开发', sports:'体育', finance:'商业与金融', culture:'文娱', life:'生活', other:'其他',
+    searches:'搜索', comments:'评论', stars:'星标', views:'浏览', reactions:'互动', rank:'来源排名',
+    updated:'采集于', loading:'正在加载数据…', error:'暂时无法读取趋势，请刷新重试。', empty:'当前筛选下没有趋势。',
+    online:'正常', partial:'部分延迟', stale:'已延迟', offline:'暂不可用', close:'关闭', open:'查看来源',
+    history:'来源排名变化', noHistory:'需要至少两次采集才能显示排名变化。', brief:'AI 产品验证提示词',
+    copied:'已复制', copy:'复制提示词', theme:'切换亮色或暗色', selectLanguage:'Switch interface to English', context:'相关内容',
+    date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
+    estimate:'类别与标题语言为系统估计。热度指标采用各来源自身口径。'
+  },
+  en: {
+    title:'Trend Radar', intro:'Track search spikes and community discussions to find AI product ideas worth testing.', discover:'Explore trends',
+    all:'All trends', ideas:'Demand signals', categories:'Category breakdown', sources:'Source health', more:'Show more', search:'Search trends',
+    region:'All regions', category:'All categories', language:'All languages', source:'All sources', global:'Global communities',
+    signals:'Trend entries', feeds:'Active sources', markets:'Markets', opportunities:'Demand signals', total:'results',
+    ai:'Artificial intelligence', tech:'Tech & development', sports:'Sports', finance:'Business & finance', culture:'Entertainment', life:'Lifestyle', other:'Other',
+    searches:'searches', comments:'comments', stars:'stars', views:'views', reactions:'reactions', rank:'Source rank',
+    updated:'Collected', loading:'Loading trends…', error:'Trends are temporarily unavailable. Refresh to try again.', empty:'No trends match these filters.',
+    online:'Current', partial:'Some delayed', stale:'Delayed', offline:'Unavailable', close:'Close', open:'View source',
+    history:'Rank history within source', noHistory:'Rank history requires at least two observations.', brief:'AI product validation prompt',
+    copied:'Copied', copy:'Copy prompt', theme:'Switch light or dark mode', selectLanguage:'切换到中文', context:'Related context',
+    date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
+    estimate:'Category and title language are estimated. Popularity metrics use each source’s own units.'
+  }
+};
+const $ = id => document.getElementById(id);
+const categories = ['ai', 'tech', 'sports', 'finance', 'culture', 'life', 'other'];
+const storage = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch {} }
+};
+const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+let locale = storage.get('locale') === 'en' ? 'en' : 'zh';
+let theme = storage.get('theme') || (prefersDark.matches ? 'dark' : 'light');
+let state = { feeds: [], entries: [], updated: null, error: false };
+let listLimit = 24;
+let ideasOnly = false;
+let activeItem = null;
+const t = key => copy[locale][key];
+const local = () => locale === 'zh' ? 'zh-Hans' : 'en';
+const number = n => new Intl.NumberFormat(local()).format(n);
+const when = iso => new Intl.DateTimeFormat(local(), { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }).format(new Date(iso));
+const regionName = code => code === 'GLOBAL' ? t('global') : new Intl.DisplayNames(local(), { type:'region' }).of(code);
+const languageName = code => code === 'other' ? t('other') : new Intl.DisplayNames(local(), { type:'language' }).of(code);
+function el(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value != null) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+function setOptions(id, values, label) {
+  const select = $(id);
+  const previous = select.value;
+  select.replaceChildren(new Option(t(id), ''), ...values.map(value => new Option(label(value), value)));
+  select.value = values.includes(previous) ? previous : '';
+  select.setAttribute('aria-label', t(id));
+}
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  $('theme').textContent = theme === 'dark' ? '☼' : '☾';
+  $('theme').setAttribute('aria-label', t('theme'));
+}
+function applyLocale() {
+  document.documentElement.lang = local();
+  document.title = locale === 'zh' ? '趋势雷达 · Trend Radar' : 'Trend Radar';
+  for (const node of document.querySelectorAll('[data-t]')) node.textContent = t(node.dataset.t);
+  $('locale').textContent = locale === 'zh' ? 'EN' : '中文';
+  $('locale').setAttribute('aria-label', t('selectLanguage'));
+  $('close').setAttribute('aria-label', t('close'));
+  $('query').placeholder = t('search');
+  $('query').setAttribute('aria-label', t('search'));
+  $('summary').setAttribute('aria-label', t('signals'));
+  applyTheme();
+  setOptions('region', [...new Set(state.feeds.map(feed => feed.region))].sort(), regionName);
+  setOptions('category', categories, t);
+  setOptions('language', [...new Set(state.entries.map(item => item.language))].sort(), languageName);
+  setOptions('source', [...new Set(state.feeds.map(feed => feed.source))].sort(), value => value);
+  render();
+  if (activeItem) showDetail(activeItem);
+}
+function matches(row, ignoreCategory = false) {
+  const query = $('query').value.trim().toLocaleLowerCase(local());
+  return (!ideasOnly || row.intent) &&
+    (!$('region').value || $('region').value === row.region) &&
+    (ignoreCategory || !$('category').value || $('category').value === row.category) &&
+    (!$('language').value || $('language').value === row.language) &&
+    (!$('source').value || $('source').value === row.source) &&
+    (!query || [row.title, row.description, row.source].some(value => value.toLocaleLowerCase(local()).includes(query)));
+}
+const metric = item => item.metric == null ? '#' + item.rank : number(item.metric) + (item.metricType === 'searches' ? '+' : '') + ' ' + t(item.metricType);
+function render() {
+  const { feeds, entries, updated, error } = state;
+  const ready = Boolean(updated);
+  const current = feeds.filter(feed => feed.updated && !feed.failed && Date.now() - Date.parse(feed.updated) < 3600000);
+  $('stamp').textContent = ready ? t('updated') + ' ' + when(updated) : t(error ? 'error' : 'loading');
+  $('summary').replaceChildren(...[
+    ['signals', entries.length], ['feeds', new Set(current.map(feed => feed.source)).size],
+    ['markets', new Set(current.filter(feed => feed.region !== 'GLOBAL').map(feed => feed.region)).size],
+    ['opportunities', entries.filter(row => row.intent).length]
+  ].map(([label, value]) => {
+    const stat = el('div', null, 'stat');
+    stat.append(el('strong', ready ? number(value) : '—'), el('span', t(label)));
+    return stat;
+  }));
+  $('all').setAttribute('aria-pressed', String(!ideasOnly));
+  $('ideas').setAttribute('aria-pressed', String(ideasOnly));
+  const rows = entries.filter(row => matches(row));
+  $('count').textContent = ready ? number(rows.length) + ' ' + t('total') : '';
+  $('items').replaceChildren(...rows.slice(0, listLimit).map(item => {
+    const card = el('button', null, 'card');
+    card.type = 'button';
+    const main = el('span');
+    main.append(el('span', item.title, 'topic'), el('span', [item.source, regionName(item.region), t(item.category)].join(' · '), 'meta'));
+    card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, el('span', metric(item), 'metric'));
+    card.onclick = () => showDetail(item);
+    return card;
+  }));
+  if (!rows.length) $('items').append(el('p', t(ready ? 'empty' : error ? 'error' : 'loading'), 'empty'));
+  $('more').hidden = rows.length <= listLimit;
+  const totals = Object.fromEntries(categories.map(category => [category, 0]));
+  entries.filter(row => matches(row, true)).forEach(row => totals[row.category]++);
+  const maximum = Math.max(1, ...Object.values(totals));
+  const bars = categories.map(category => {
+    const button = el('button', null, 'bar');
+    const selected = $('category').value === category;
+    button.setAttribute('aria-pressed', String(selected));
+    const fill = el('span', null, 'fill');
+    fill.style.width = (100 * totals[category] / maximum) + '%';
+    button.append(fill, el('span', t(category)), el('span', number(totals[category])));
+    button.onclick = () => {
+      $('category').value = selected ? '' : category;
+      reset();
+      $('chart').children[categories.indexOf(category)].focus();
+    };
+    return button;
+  });
+  $('chart').replaceChildren(...bars, el('p', t('estimate'), 'meta'));
+  const sourceNames = [...new Set(feeds.map(feed => feed.source))];
+  $('sourceStatus').replaceChildren(...sourceNames.map(source => {
+    const group = feeds.filter(feed => feed.source === source);
+    const live = current.filter(feed => feed.source === source).length;
+    const status = live === group.length ? 'online' : live ? 'partial' : group.some(feed => feed.updated) ? 'stale' : 'offline';
+    const row = el('div', null, 'source-row');
+    row.append(el('span', source), el('span', t(status) + (group.length > 1 ? ' ' + live + '/' + group.length : '')));
+    return row;
+  }));
+}
+function historyChart(history) {
+  const canvas = el('canvas', null, 'spark');
+  canvas.width = 640;
+  canvas.height = 170;
+  const ctx = canvas.getContext('2d');
+  const points = history.map(p => [Date.parse(p.at), p.rank]);
+  const minTime = points[0][0];
+  const timeRange = Math.max(1, points.at(-1)[0] - minTime);
+  const maxRank = Math.max(2, ...points.map(p => p[1]));
+  const color = getComputedStyle(document.documentElement);
+  ctx.strokeStyle = color.getPropertyValue('--line');
+  ctx.fillStyle = color.getPropertyValue('--muted');
+  ctx.font = '17px system-ui';
+  for (const [label, y] of [[1, 18], [maxRank, 150]]) {
+    ctx.fillText('#' + label, 0, y + 5);
+    ctx.beginPath();
+    ctx.moveTo(48, y);
+    ctx.lineTo(630, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = color.getPropertyValue('--accent');
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  points.forEach(([time, rank], index) => {
+    const x = 48 + 582 * (time - minTime) / timeRange;
+    const y = 18 + 132 * (rank - 1) / (maxRank - 1);
+    if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', points.map(([time, rank]) => when(time) + ' #' + rank).join(', '));
+  return canvas;
+}
+function showDetail(item) {
+  activeItem = item;
+  const title = el('h2', item.title, 'detail-title');
+  title.id = 'detail-title';
+  const trail = [item.source, regionName(item.region), languageName(item.language), metric(item)].join(' · ');
+  const source = el('a', t('open'), 'link');
+  source.href = item.url;
+  source.target = '_blank';
+  source.rel = 'noopener noreferrer';
+  const context = el('section', null, 'detail-section');
+  if (item.description) context.append(el('h3', t('context')), el('p', item.description));
+  const history = el('section', null, 'detail-section');
+  history.append(el('h3', t('history')));
+  if (item.history.length > 1) {
+    history.append(historyChart(item.history), el('p', when(item.history[0].at) + ' – ' + when(item.history.at(-1).at), 'meta'));
+  } else history.append(el('p', t('noHistory')));
+  const brief = el('section', null, 'detail-section');
+  const prompt = locale === 'zh'
+    ? '围绕「' + item.title + '」寻找可重复的用户问题。原始线索来自 ' + item.source + '（' + item.url + '）。区分事实和假设，明确目标用户、当前做法和痛点，提出一个最小 AI 产品，列出一周内的验证实验与放弃标准。'
+    : 'Find a recurring user problem behind “' + item.title + '”. The original signal is from ' + item.source + ' (' + item.url + '). Separate evidence from assumptions, identify target users and workarounds, propose one small AI product, and outline a one-week validation experiment and a stopping criterion.';
+  const button = el('button', t('copy'));
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(prompt); button.textContent = t('copied'); }
+    catch { window.getSelection()?.selectAllChildren(brief.querySelector('.prompt')); }
+  };
+  brief.append(el('h3', t('brief')), el('p', t('verify')), el('p', prompt, 'prompt'), button);
+  const timing = [item.published && t('date') + ' ' + when(item.published), t('observed') + ' ' + when(item.firstSeen)].filter(Boolean).join(' · ');
+  $('detailContent').replaceChildren(title, el('p', trail, 'meta'), el('p', timing, 'meta'), source, context, history, brief);
+  $('detail').setAttribute('aria-labelledby', title.id);
+  if (!$('detail').open) $('detail').showModal();
+}
+function reset() { listLimit = 24; render(); }
+for (const id of ['region','category','language','source']) $(id).onchange = reset;
+$('query').oninput = reset;
+$('all').onclick = () => { ideasOnly = false; reset(); };
+$('ideas').onclick = () => { ideasOnly = true; reset(); };
+$('more').onclick = () => { listLimit += 24; render(); $('items').children[listLimit - 24]?.focus(); };
+$('locale').onclick = () => { locale = locale === 'zh' ? 'en' : 'zh'; storage.set('locale', locale); applyLocale(); };
+$('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; storage.set('theme', theme); applyTheme(); };
+$('close').onclick = () => $('detail').close();
+$('detail').onclose = () => { activeItem = null; };
+applyLocale();
+async function refresh() {
+  try {
+    const response = await fetch('./data.json', { cache:'no-cache', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Data unavailable');
+    const snapshot = await response.json();
+    if (snapshot.updated === state.updated) { render(); return; }
+    state = {
+      ...snapshot,
+      entries: snapshot.feeds.flatMap(feed => (feed.entries ?? []).filter(row => Date.now() - Date.parse(feed.updated) < 72 * 3600000))
+        .sort((a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.region.localeCompare(b.region))
+    };
+    applyLocale();
+  } catch {
+    state.error = true;
+    render();
+  }
+}
+refresh();
+setInterval(refresh, 60000);
