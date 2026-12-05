@@ -1,7 +1,7 @@
 {
   "name": "trend-radar",
   "main": "worker.js",
-  "compatibility_date": "2026-10-01",
+  "compatibility_date": "2026-08-27",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
