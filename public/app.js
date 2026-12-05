@@ -226,11 +226,18 @@ $('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; storag
 $('close').onclick = () => $('detail').close();
 $('detail').onclose = () => { activeItem = null; };
 applyLocale();
+async function loadSnapshot() {
+  const hostedPreview = location.hostname === 'linyuxuanlin.github.io';
+  const url = hostedPreview
+    ? 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/snapshots/public/data.json'
+    : './data.json';
+  const response = await fetch(url, { cache:'no-cache', signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error('Data unavailable');
+  return response.json();
+}
 async function refresh() {
   try {
-    const response = await fetch('./data.json', { cache:'no-cache', signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error('Data unavailable');
-    const snapshot = await response.json();
+    const snapshot = await loadSnapshot();
     if (snapshot.updated === state.updated) { render(); return; }
     state = {
       ...snapshot,

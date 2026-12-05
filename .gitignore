@@ -1,0 +1,4 @@
+.wrangler/
+public/data.tmp
+.env*
+.dev.vars*
