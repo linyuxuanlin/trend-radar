@@ -232,7 +232,7 @@ applyLocale();
 async function loadSnapshot() {
   const hostedPreview = location.hostname === 'linyuxuanlin.github.io';
   const url = hostedPreview
-    ? 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/snapshots/public/data.json'
+    ? 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json?window=' + Math.floor(Date.now() / 60000)
     : './data.json';
   const response = await fetch(url, { cache:'no-cache', signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error('Data unavailable');

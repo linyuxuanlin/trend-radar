@@ -1,4 +1,95 @@
-const snapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/snapshots/public/data.json';
+import { collectFeeds, shardCount } from './scripts/sources.mjs';
+
+const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
+const freshnessLimit = 45 * 60 * 1000;
+
+function fromGitHub() {
+  const url = new URL(githubSnapshot);
+  url.searchParams.set('window', String(Math.floor(Date.now() / 60000)));
+  return fetch(url, { signal: AbortSignal.timeout(6000) });
+}
+
+function snapshotObject(env, name = 'collect-v1') {
+  const id = env.TREND_SNAPSHOTS.idFromName(name);
+  return env.TREND_SNAPSHOTS.get(id);
+}
+
+export class TrendSnapshots {
+  constructor(ctx, env) {
+    this.storage = ctx.storage;
+    this.env = env;
+  }
+
+  async alarm() {
+    const time = Date.now();
+    await this.storage.setAlarm(time + 10 * 60 * 1000);
+    const results = await Promise.allSettled(Array.from({ length: shardCount }, async (_, shard) => {
+      const response = await snapshotObject(this.env, 'source-' + shard).fetch(
+        'https://snapshots.internal/refresh/' + shard + '?time=' + time, { method: 'POST' }
+      );
+      if (!response.ok) throw new Error('Collection group ' + shard + ' returned ' + response.status);
+      const snapshot = await response.json();
+      await this.storage.put('shard:' + shard, snapshot);
+    }));
+    for (const result of results) {
+      if (result.status === 'rejected') console.warn('Collection group failed', result.reason?.message);
+    }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/latest') {
+      if (await this.storage.getAlarm() === null) await this.storage.setAlarm(Date.now() + 1000);
+      const records = await this.storage.list({ prefix: 'shard:' });
+      if (records.size !== shardCount) return new Response(null, { status: 503 });
+      const feeds = [...records.values()].flatMap(record => record.feeds);
+      const updated = feeds.map(feed => feed.updated).filter(Boolean).sort().at(-1);
+      if (!updated || Date.now() - Date.parse(updated) > freshnessLimit) {
+        return new Response(null, { status: 503 });
+      }
+      return Response.json({ updated, feeds });
+    }
+
+    const shard = Number(url.pathname.split('/').at(-1));
+    const time = Number(url.searchParams.get('time'));
+    if (request.method !== 'POST' || !Number.isInteger(shard) || shard < 0 ||
+        shard >= shardCount || !Number.isFinite(time) || time <= 0) {
+      return new Response(null, { status: 404 });
+    }
+
+    const key = 'shard:' + shard;
+    const local = await this.storage.get(key);
+    if (local && local.time >= time) return Response.json(local);
+    let old = local ?? { feeds: [] };
+    if (!local || local.feeds.some(feed => feed.failed)) {
+      try {
+        const upstream = await fromGitHub();
+        if (upstream.ok) {
+          const backup = await upstream.json();
+          const freshest = new Map(old.feeds.map(feed => [feed.id, feed]));
+          for (const feed of backup.feeds) {
+            const previous = freshest.get(feed.id);
+            if (!previous?.updated || (feed.updated && feed.updated > previous.updated)) {
+              freshest.set(feed.id, feed);
+            }
+          }
+          old = { feeds: [...freshest.values()] };
+        }
+      } catch (error) {
+        console.warn('Could not load collection backup', error.message);
+      }
+    }
+    const snapshot = await collectFeeds({ old, shard });
+    const result = await this.storage.transaction(async transaction => {
+      const current = await transaction.get(key);
+      if (current && current.time >= time) return current;
+      const record = { time, feeds: snapshot.feeds };
+      await transaction.put(key, record);
+      return record;
+    });
+    return Response.json(result);
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -11,21 +102,26 @@ export default {
     const cached = await cache.match(key);
     if (cached) return cached;
 
-    try {
-      const upstream = await fetch(snapshot, { signal: AbortSignal.timeout(6000) });
-      if (upstream.ok) {
-        const headers = new Headers({
-          'content-type': 'application/json; charset=utf-8',
-          'cache-control': 'public, max-age=60',
-          'x-content-type-options': 'nosniff',
-          'x-trend-snapshot': 'github'
-        });
-        const response = new Response(upstream.body, { headers });
-        ctx.waitUntil(cache.put(key, response.clone()));
-        return response;
+    for (const [origin, load] of [
+      ['cloudflare', () => snapshotObject(env).fetch('https://snapshots.internal/latest')],
+      ['github', fromGitHub]
+    ]) {
+      try {
+        const upstream = await load();
+        if (upstream.ok) {
+          const headers = new Headers({
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'public, max-age=60',
+            'x-content-type-options': 'nosniff',
+            'x-trend-snapshot': origin
+          });
+          const response = new Response(upstream.body, { headers });
+          ctx.waitUntil(cache.put(key, response.clone()));
+          return response;
+        }
+      } catch (error) {
+        console.warn('Could not load snapshot from ' + origin, error.message);
       }
-    } catch (error) {
-      console.warn('Could not load snapshot', error.message);
     }
 
     const fallback = await env.ASSETS.fetch(request);
