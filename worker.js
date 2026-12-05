@@ -17,7 +17,8 @@ export default {
         const headers = new Headers({
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'public, max-age=60',
-          'x-content-type-options': 'nosniff'
+          'x-content-type-options': 'nosniff',
+          'x-trend-snapshot': 'github'
         });
         const response = new Response(upstream.body, { headers });
         ctx.waitUntil(cache.put(key, response.clone()));
@@ -30,6 +31,7 @@ export default {
     const fallback = await env.ASSETS.fetch(request);
     const response = new Response(fallback.body, fallback);
     response.headers.set('cache-control', 'public, max-age=30');
+    response.headers.set('x-trend-snapshot', 'bundled');
     return response;
   }
 };
