@@ -106,6 +106,35 @@ for (const lang of ['en', 'zh', 'ja']) add('wiki-' + lang, 'Wikipedia', 'GLOBAL'
     title: row.article.replaceAll('_', ' '), url: 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(row.article), hint: lang, published: day, metric: row.views, metricType: 'views'
   }));
 });
+add('baidu-cn', 'Baidu Hot Search', 'CN', async () => {
+  const html = await http('https://top.baidu.com/board?tab=realtime', 'text');
+  const payload = html.match(/<!--s-data:([\s\S]*?)-->/)?.[1];
+  if (!payload) throw new Error('Hot search list unavailable');
+  const rows = JSON.parse(payload).data.cards.find(card => card.component === 'rankList')?.content;
+  if (!Array.isArray(rows)) throw new Error('Invalid hot search list');
+  return rows.filter(row => !row.isTop).slice(0, 25).map(row => ({
+    title: row.word, hint: 'zh', url: 'https://www.baidu.com/s?wd=' + encodeURIComponent(row.word),
+    description: row.desc, metric: Number(row.hotScore) || null, metricType: 'heat'
+  }));
+});
+add('product-hunt', 'Product Hunt', 'GLOBAL', async () => {
+  const atom = await http('https://www.producthunt.com/feed', 'text');
+  if (!atom.includes('<feed')) throw new Error('Invalid Atom feed');
+  return [...atom.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].slice(0, 20).map(([, entry]) => ({
+    title: tag(entry, 'title'), key: tag(entry, 'id'), url: text(entry.match(/<link[^>]+href="([^"]+)"/)?.[1]),
+    description: tag(entry, 'content').split('&lt;/p&gt;')[0], hint: 'en',
+    published: tag(entry, 'published'), category: 'tech'
+  }));
+});
+for (const [region, hint] of Object.entries({ US:'en', GB:'en', CN:'zh', HK:'zh', TW:'zh', JP:'ja' })) {
+  add('app-store-' + region, 'Apple App Store', region, async () => {
+    const data = await http('https://rss.marketingtools.apple.com/api/v2/' + region.toLowerCase() + '/apps/top-free/25/apps.json');
+    return data.feed.results.map(app => ({
+      title: app.name, key: app.id, url: app.url, description: app.artistName, hint,
+      published: app.releaseDate, category: 'tech'
+    }));
+  });
+}
 const previous = new Map(old.feeds.map(feed => [feed.id, feed]));
 async function collect(feed) {
   const { load, ...meta } = feed;

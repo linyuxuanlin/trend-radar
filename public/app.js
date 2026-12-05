@@ -5,7 +5,7 @@ const copy = {
     region:'所有地区', category:'所有类别', language:'所有语言', source:'所有来源', global:'全球社区',
     signals:'趋势条目', feeds:'可用来源', markets:'覆盖地区', opportunities:'需求线索', total:'条结果',
     ai:'人工智能', tech:'科技与开发', sports:'体育', finance:'商业与金融', culture:'文娱', life:'生活', other:'其他',
-    searches:'搜索', comments:'评论', stars:'星标', views:'浏览', reactions:'互动', rank:'来源排名',
+    searches:'搜索', heat:'热度', comments:'评论', stars:'星标', views:'浏览', reactions:'互动', rank:'来源排名',
     updated:'采集于', loading:'正在加载数据…', error:'暂时无法读取趋势，请刷新重试。', empty:'当前筛选下没有趋势。',
     online:'正常', partial:'部分延迟', stale:'已延迟', offline:'暂不可用', close:'关闭', open:'查看来源',
     history:'来源排名变化', noHistory:'需要至少两次采集才能显示排名变化。', brief:'AI 产品验证提示词',
@@ -19,7 +19,7 @@ const copy = {
     region:'All regions', category:'All categories', language:'All languages', source:'All sources', global:'Global communities',
     signals:'Trend entries', feeds:'Active sources', markets:'Markets', opportunities:'Demand signals', total:'results',
     ai:'Artificial intelligence', tech:'Tech & development', sports:'Sports', finance:'Business & finance', culture:'Entertainment', life:'Lifestyle', other:'Other',
-    searches:'searches', comments:'comments', stars:'stars', views:'views', reactions:'reactions', rank:'Source rank',
+    searches:'searches', heat:'heat', comments:'comments', stars:'stars', views:'views', reactions:'reactions', rank:'Source rank',
     updated:'Collected', loading:'Loading trends…', error:'Trends are temporarily unavailable. Refresh to try again.', empty:'No trends match these filters.',
     online:'Current', partial:'Some delayed', stale:'Delayed', offline:'Unavailable', close:'Close', open:'View source',
     history:'Rank history within source', noHistory:'Rank history requires at least two observations.', brief:'AI product validation prompt',
@@ -46,6 +46,9 @@ const local = () => locale === 'zh' ? 'zh-Hans' : 'en';
 const number = n => new Intl.NumberFormat(local()).format(n);
 const when = iso => new Intl.DateTimeFormat(local(), { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }).format(new Date(iso));
 const regionName = code => code === 'GLOBAL' ? t('global') : new Intl.DisplayNames(local(), { type:'region' }).of(code);
+const sourceName = source => locale === 'zh' ? ({
+  'Google Trends': 'Google 趋势', 'Baidu Hot Search': '百度热搜', 'Apple App Store': 'App Store 免费榜', Wikipedia: '维基百科'
+}[source] ?? source) : source;
 const languageName = code => code === 'other' ? t('other') : new Intl.DisplayNames(local(), { type:'language' }).of(code);
 function el(tag, value, className) {
   const node = document.createElement(tag);
@@ -79,7 +82,7 @@ function applyLocale() {
   setOptions('region', [...new Set(state.feeds.map(feed => feed.region))].sort(), regionName);
   setOptions('category', categories, t);
   setOptions('language', [...new Set(state.entries.map(item => item.language))].sort(), languageName);
-  setOptions('source', [...new Set(state.feeds.map(feed => feed.source))].sort(), value => value);
+  setOptions('source', [...new Set(state.feeds.map(feed => feed.source))].sort(), sourceName);
   render();
   if (activeItem) showDetail(activeItem);
 }
@@ -90,7 +93,7 @@ function matches(row, ignoreCategory = false) {
     (ignoreCategory || !$('category').value || $('category').value === row.category) &&
     (!$('language').value || $('language').value === row.language) &&
     (!$('source').value || $('source').value === row.source) &&
-    (!query || [row.title, row.description, row.source].some(value => value.toLocaleLowerCase(local()).includes(query)));
+    (!query || [row.title, row.description, row.source, sourceName(row.source)].some(value => value.toLocaleLowerCase(local()).includes(query)));
 }
 const metric = item => item.metric == null ? '#' + item.rank : number(item.metric) + (item.metricType === 'searches' ? '+' : '') + ' ' + t(item.metricType);
 function render() {
@@ -115,7 +118,7 @@ function render() {
     const card = el('button', null, 'card');
     card.type = 'button';
     const main = el('span');
-    main.append(el('span', item.title, 'topic'), el('span', [item.source, regionName(item.region), t(item.category)].join(' · '), 'meta'));
+    main.append(el('span', item.title, 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category)].join(' · '), 'meta'));
     card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, el('span', metric(item), 'metric'));
     card.onclick = () => showDetail(item);
     return card;
@@ -146,7 +149,7 @@ function render() {
     const live = current.filter(feed => feed.source === source).length;
     const status = live === group.length ? 'online' : live ? 'partial' : group.some(feed => feed.updated) ? 'stale' : 'offline';
     const row = el('div', null, 'source-row');
-    row.append(el('span', source), el('span', t(status) + (group.length > 1 ? ' ' + live + '/' + group.length : '')));
+    row.append(el('span', sourceName(source)), el('span', t(status) + (group.length > 1 ? ' ' + live + '/' + group.length : '')));
     return row;
   }));
 }
@@ -188,7 +191,7 @@ function showDetail(item) {
   activeItem = item;
   const title = el('h2', item.title, 'detail-title');
   title.id = 'detail-title';
-  const trail = [item.source, regionName(item.region), languageName(item.language), metric(item)].join(' · ');
+  const trail = [sourceName(item.source), regionName(item.region), languageName(item.language), metric(item)].join(' · ');
   const source = el('a', t('open'), 'link');
   source.href = item.url;
   source.target = '_blank';
