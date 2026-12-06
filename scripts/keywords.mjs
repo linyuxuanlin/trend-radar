@@ -1,3 +1,5 @@
+import { reviewedChinese } from './chinese-overrides.mjs';
+
 // Run only on the scheduled collector. Page visits never invoke a model.
 const batchSize = 8;
 const titleKey = row => row.source + '\n' + row.title;
@@ -27,6 +29,8 @@ export async function localizeKeywords(ai, storage, feeds, old) {
     const existing = known.get(titleKey(row));
     if (validKeyword(existing?.keywordZh)) row.keywordZh = existing.keywordZh;
     if (needsChinese(row) && !validKeyword(row.keywordZh)) delete row.keywordZh;
+    const reviewed = reviewedChinese.get(row.title);
+    if (reviewed) row.keywordZh = reviewed;
     if (row.source !== 'Apple App Store' && existing?.summaryZh && existing.evidence === row.description) row.summaryZh = existing.summaryZh;
     if (row.source === 'Apple App Store') {
       if (!needsChinese(row)) row.keywordZh ??= row.title;
