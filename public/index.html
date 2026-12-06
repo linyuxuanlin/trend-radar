@@ -15,32 +15,34 @@
   <a class="brand" href="./"><span class="logo" aria-hidden="true">◉</span><span>Trend Radar</span></a>
   <div class="actions"><button id="locale" type="button">EN</button><button id="theme" type="button">☼</button></div>
 </div></header>
-<main class="shell">
+<main class="shell" id="main">
   <section class="hero">
     <div><h1 data-t="title">趋势雷达</h1><p data-t="intro">追踪搜索热词和社区讨论，找到值得验证的 AI 产品方向。</p></div>
     <div class="live-controls"><div class="status" id="stamp" role="status"></div><button id="refresh" type="button" data-t="refresh">检查更新</button></div>
   </section>
   <section class="summary" id="summary" aria-label="Overview"></section>
   <section class="workspace">
-    <div class="results">
-      <div class="section-head"><h2 data-t="discover">发现趋势</h2><span id="count" aria-live="polite"></span></div>
+    <section class="results" aria-labelledby="results-title">
+      <div class="section-head"><h2 id="results-title" data-t="discover">发现趋势</h2><nav class="section-links"><a href="#activity-panel" data-t="chartLink">曲线</a><a href="#health-panel" id="healthLink" data-t="sourceLink">来源</a><span id="count" aria-live="polite"></span></nav></div>
       <div class="tabs"><button type="button" id="all" aria-pressed="true" data-t="all">全部趋势</button><button type="button" id="ideas" aria-pressed="false" data-t="ideas">需求线索</button></div>
       <div class="filters">
         <input id="query" type="search" placeholder="搜索趋势" aria-label="搜索趋势">
         <select id="region"></select><select id="category"></select><select id="language"></select><select id="source"></select>
-        <select id="order"></select>
+        <select id="period"></select><select id="order"></select>
+        <button id="reset" type="button" data-t="reset">清除筛选</button>
       </div>
-      <section class="trend-panel">
-        <h3 data-t="activity">关键词上榜曲线</h3>
+      <div id="items" class="items"></div>
+      <button type="button" class="more" id="more" hidden data-t="more">显示更多</button>
+    </section>
+    <aside>
+      <section class="panel trend-panel" id="activity-panel" tabindex="-1">
+        <h2 data-t="activity">关键词上榜曲线</h2>
         <p class="meta" data-t="activityNote"></p>
         <div id="activity"></div>
       </section>
-      <div id="items" class="items"></div>
-      <button type="button" class="more" id="more" hidden data-t="more">显示更多</button>
-    </div>
-    <aside>
+
       <section class="panel"><h2 data-t="categories">类别分布</h2><div id="chart" class="bars"></div></section>
-      <section class="panel"><h2 data-t="sources">来源状态</h2><div id="sourceStatus" class="sources"></div></section>
+      <details class="panel health" id="health-panel"><summary><span data-t="sources">来源状态</span><span id="healthCount" class="meta"></span></summary><div id="sourceStatus" class="sources"></div></details>
     </aside>
   </section>
 </main>

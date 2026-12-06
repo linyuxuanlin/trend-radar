@@ -3,7 +3,10 @@ const copy = {
     title:'趋势雷达', intro:'追踪搜索热词和社区讨论，找到值得验证的 AI 产品方向。', discover:'发现趋势',
     all:'全部趋势', ideas:'需求线索', categories:'类别分布', sources:'来源状态', more:'显示更多', search:'搜索趋势',
     region:'所有地区', category:'所有类别', language:'所有语言', source:'所有来源', global:'全球社区',
-    order:'显示顺序', recent:'最近 24 小时', ranked:'全部 · 按来源排名',
+    order:'排序方式', period:'时间范围', recent:'最新优先', ranked:'来源排名', rising:'近 2 小时排名升幅',
+    hours6:'最近 6 小时', hours24:'最近 24 小时', hours48:'最近 48 小时', anyTime:'所有时间', reset:'清除筛选',
+    missingHistory:'采样中', rise:'上升', staleList:'暂未收到更新，正在显示上次快照。', dataAge:'快照',
+    chartLink:'曲线', sourceLink:'来源', curveGap:'曲线断开处表示缺少连续采样。',
     signals:'趋势条目', feeds:'可用来源', markets:'覆盖地区', opportunities:'需求线索', total:'条结果',
     ai:'人工智能', tech:'科技与开发', sports:'体育', finance:'商业与金融', culture:'文娱', life:'生活', other:'其他',
     searches:'搜索', heat:'热度', comments:'评论', stars:'星标', views:'浏览', reactions:'互动', rank:'来源排名',
@@ -12,7 +15,7 @@ const copy = {
     history:'来源排名变化', noHistory:'需要至少两次采集才能显示排名变化。', brief:'AI 产品验证提示词',
     copied:'已复制', copy:'复制提示词', theme:'切换亮色或暗色', selectLanguage:'Switch interface to English', context:'相关内容',
     date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
-    refresh:'检查更新', checking:'检查中…', activity:'关键词上榜曲线', activityNote:'当前筛选内仍在榜的关键词，按半小时统计曾上榜的条目数。',
+    refresh:'检查更新', checking:'检查中…', activity:'新发现的关键词', activityNote:'按半小时统计当前筛选结果中首次被本站收录的条目。',
     samples:'采集时间点', metricHistory:'来源热度变化', original:'原始标题', pending:'中文关键词待更新',
     explain:'发生了什么', sourceExcerpt:'来源提供的线索', summaryPending:'中文事件说明生成中，可先查看来源线索。', related:'查看相关报道', limitedContext:'榜单只提供了关键词或标题，具体背景可查看原始来源。',
     noCurve:'再积累一些采集记录后即可显示曲线。',
@@ -22,7 +25,10 @@ const copy = {
     title:'Trend Radar', intro:'Track search spikes and community discussions to find AI product ideas worth testing.', discover:'Explore trends',
     all:'All trends', ideas:'Demand signals', categories:'Category breakdown', sources:'Source health', more:'Show more', search:'Search trends',
     region:'All regions', category:'All categories', language:'All languages', source:'All sources', global:'Global communities',
-    order:'Display order', recent:'Last 24 hours', ranked:'All · source rank',
+    order:'Sort order', period:'Time window', recent:'Newest first', ranked:'Source rank', rising:'Rank gain · 2 h',
+    hours6:'Last 6 hours', hours24:'Last 24 hours', hours48:'Last 48 hours', anyTime:'Any time', reset:'Clear filters',
+    missingHistory:'Sampling', rise:'Up', staleList:'Update unavailable. Showing the previous snapshot.', dataAge:'Snapshot',
+    chartLink:'Chart', sourceLink:'Sources', curveGap:'Gaps indicate missing observations.',
     signals:'Trend entries', feeds:'Active sources', markets:'Markets', opportunities:'Demand signals', total:'results',
     ai:'Artificial intelligence', tech:'Tech & development', sports:'Sports', finance:'Business & finance', culture:'Entertainment', life:'Lifestyle', other:'Other',
     searches:'searches', heat:'heat', comments:'comments', stars:'stars', views:'views', reactions:'reactions', rank:'Source rank',
@@ -31,7 +37,7 @@ const copy = {
     history:'Rank history within source', noHistory:'Rank history requires at least two observations.', brief:'AI product validation prompt',
     copied:'Copied', copy:'Copy prompt', theme:'Switch light or dark mode', selectLanguage:'切换到中文', context:'Related context',
     date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
-    refresh:'Check for updates', checking:'Checking…', activity:'Keyword chart activity', activityNote:'Tracked entries from the current selection observed on the charts in each half-hour interval.',
+    refresh:'Check for updates', checking:'Checking…', activity:'Newly discovered keywords', activityNote:'First observations of entries in the current selection, grouped into half-hour intervals.',
     samples:'Observation time', metricHistory:'Source popularity history', original:'Original title', pending:'Chinese keyword pending',
     explain:'What happened', sourceExcerpt:'Source context', summaryPending:'A Chinese explanation is pending. Source context is available below.', related:'Read related coverage', limitedContext:'The chart provides a keyword or headline. Open the original source for more context.',
     noCurve:'The chart appears as more observations are collected.',
@@ -96,9 +102,14 @@ function applyLocale() {
   setOptions('source', [...new Set(state.feeds.map(feed => feed.source))].sort(), sourceName);
   const order = $('order');
   const previousOrder = order.value || 'recent';
-  order.replaceChildren(new Option(t('recent'), 'recent'), new Option(t('ranked'), 'ranked'));
+  order.replaceChildren(...['recent', 'rising', 'ranked'].map(key => new Option(t(key), key)));
   order.value = previousOrder;
   order.setAttribute('aria-label', t('order'));
+  const period = $('period');
+  const previousPeriod = period.value || '24';
+  period.replaceChildren(...[[6,'hours6'],[24,'hours24'],[48,'hours48'],[0,'anyTime']].map(([hours, key]) => new Option(t(key), String(hours))));
+  period.value = previousPeriod;
+  period.setAttribute('aria-label', t('period'));
   render();
   if (activeItem) showDetail(activeItem);
 }
@@ -113,11 +124,22 @@ function matches(row, ignoreCategory = false) {
 }
 const itemTime = item => Date.parse(item.published ?? item.firstSeen);
 const rankOrder = (a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.region.localeCompare(b.region);
+function rankGain(item) {
+  const points = item.history;
+  if (points.length < 2) return 0;
+  const last = points.at(-1);
+  const first = points.find(point => Date.parse(last.at) - Date.parse(point.at) <= 2 * 3600000) ?? last;
+  return first.rank - last.rank;
+}
 function displayedEntries(entries) {
-  if ($('order').value === 'ranked') return [...entries].sort(rankOrder);
+  const hours = Number($('period').value);
   const now = Date.now();
-  return entries.filter(item => itemTime(item) >= now - 86400000 && itemTime(item) <= now)
-    .sort((a, b) => itemTime(b) - itemTime(a) || rankOrder(a, b));
+  const rows = hours ? entries.filter(item => itemTime(item) >= now - hours * 3600000 && itemTime(item) <= now) : [...entries];
+  const order = $('order').value;
+  if (order === 'ranked') return rows.sort(rankOrder);
+  const byTime = (a, b) => itemTime(b) - itemTime(a) || rankOrder(a, b);
+  if (order === 'rising') return rows.sort((a, b) => rankGain(b) - rankGain(a) || byTime(a, b));
+  return rows.sort(byTime);
 }
 const metric = item => item.metric == null ? '#' + item.rank : number(item.metric) + (item.metricType === 'searches' ? '+' : '') + ' ' + t(item.metricType);
 const keyword = item => locale === 'zh' ? item.keywordZh ?? item.title : item.title;
@@ -125,17 +147,18 @@ function activityChart(rows) {
   const buckets = new Map();
   const interval = 30 * 60000;
   const cutoff = Date.now() - 6 * 3600000;
+  const bucketFor = time => Math.floor(time / interval) * interval;
   for (const item of rows) {
     for (const point of item.history) {
       const time = Date.parse(point.at);
-      if (time < cutoff) continue;
-      const bucket = Math.floor(time / interval) * interval;
-      if (!buckets.has(bucket)) buckets.set(bucket, new Set());
-      buckets.get(bucket).add(item.id);
+      if (time >= cutoff && !buckets.has(bucketFor(time))) buckets.set(bucketFor(time), 0);
     }
+    const first = Date.parse(item.firstSeen);
+    if (first >= cutoff) buckets.set(bucketFor(first), (buckets.get(bucketFor(first)) ?? 0) + 1);
   }
-  const points = [...buckets].sort(([a], [b]) => a - b).map(([time, ids]) => [time, ids.size]);
-  $('activity').replaceChildren(points.length > 1 ? lineChart(points, number) : el('p', t('noCurve'), 'meta'));
+  const points = [...buckets].sort(([a], [b]) => a - b);
+  $('activity').replaceChildren(points.length > 1 ? lineChart(points, number, false, interval * 1.5, true)
+    : el('p', t('noCurve'), 'meta'));
 }
 function popularityPoints(item) {
   return item.history.filter(point => point.metricType === item.metricType && Number.isFinite(point.metric));
@@ -146,7 +169,7 @@ function compactTrend(item) {
   const hasMetric = measured.length > 1;
   const points = hasMetric ? measured : item.history;
   const wrap = el('span', null, 'card-trend');
-  if (points.length < 2) return wrap;
+  if (points.length < 2) { wrap.append(el('span', t('missingHistory'), 'meta')); return wrap; }
 
   const canvas = el('canvas', null, 'mini-trend');
   canvas.width = 152;
@@ -164,7 +187,7 @@ function compactTrend(item) {
   for (let index = 0; index < data.length; index++) {
     const x = 3 + (stamps[index] - stamps[0]) / range * 146;
     const y = hi === lo ? 24 : 44 - (data[index] - lo) / (hi - lo) * 40;
-    if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    if (index && stamps[index] - stamps[index - 1] <= 25 * 60000) ctx.lineTo(x, y); else ctx.moveTo(x, y);
   }
   ctx.stroke();
   const type = hasMetric ? t(item.metricType) : t('rank');
@@ -177,7 +200,9 @@ function render() {
   const { feeds, entries, updated, error } = state;
   const ready = Boolean(updated);
   const current = feeds.filter(feed => feed.updated && !feed.failed && Date.now() - Date.parse(feed.updated) < 3600000);
-  $('stamp').textContent = ready ? t('updated') + ' ' + when(updated) : t(error ? 'error' : 'loading');
+  const delayed = ready && (error || Date.now() - Date.parse(updated) > 30 * 60000);
+  $('stamp').textContent = ready ? (delayed ? t('staleList') + ' ' : '') + t('dataAge') + ' · ' + when(updated) : t(error ? 'error' : 'loading');
+  $('stamp').classList.toggle('delayed', delayed);
   $('summary').replaceChildren(...[
     ['signals', entries.length], ['feeds', new Set(current.map(feed => feed.source)).size],
     ['markets', new Set(current.filter(feed => feed.region !== 'GLOBAL').map(feed => feed.region)).size],
@@ -193,9 +218,13 @@ function render() {
   const rows = shown.filter(row => matches(row));
   activityChart(rows);
   $('count').textContent = ready ? number(rows.length) + ' ' + t('total') : '';
+  $('healthCount').textContent = ready ? number(current.length) + '/' + number(feeds.length) : '';
+  $('reset').disabled = !$('query').value && ['region','category','language','source'].every(id => !$(id).value)
+    && $('period').value === '24' && $('order').value === 'recent' && !ideasOnly;
   const cards = rows.slice(0, listLimit).map(item => {
     const card = el('button', null, 'card');
     card.type = 'button';
+    card.dataset.itemId = item.id;
     const main = el('span');
     main.append(el('span', keyword(item), 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category),
       (item.published ? t('date') : t('observed')) + ' ' + when(itemTime(item))].join(' · '), 'meta'));
@@ -205,11 +234,15 @@ function render() {
     if (locale === 'zh' && item.summaryZh) main.append(el('span', item.summaryZh, 'card-summary'));
     const figures = compactTrend(item);
     figures.append(el('span', metric(item), 'metric'));
+    const improvement = rankGain(item);
+    if (improvement > 0) figures.append(el('span', t('rise') + ' ' + number(improvement), 'gain'));
     card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, figures);
     card.onclick = () => showDetail(item);
     return card;
   });
+  const focused = document.activeElement?.dataset.itemId;
   $('items').replaceChildren(...cards);
+  if (focused) cards.find(card => card.dataset.itemId === focused)?.focus({ preventScroll: true });
   if (!rows.length) $('items').append(el('p', t(ready ? 'empty' : error ? 'error' : 'loading'), 'empty'));
   $('more').hidden = rows.length <= listLimit;
   const totals = Object.fromEntries(categories.map(category => [category, 0]));
@@ -243,10 +276,10 @@ function render() {
     return row;
   }));
 }
-function lineChart(points, format, descending = false) {
+function lineChart(points, format, descending = false, maximumGap = 25 * 60000, compact = false) {
   const box = el('div');
   const canvas = el('canvas', null, 'spark');
-  canvas.width = 800;
+  canvas.width = compact ? 350 : 640;
   canvas.height = 170;
   const ctx = canvas.getContext('2d');
   const slider = el('input');
@@ -263,7 +296,7 @@ function lineChart(points, format, descending = false) {
   const span = Math.max(1, points.at(-1)[0] - minTime);
   const coords = points.map(([time, value]) => {
     const fraction = high === low ? .5 : (value - low) / (high - low);
-    return [72 + 710 * (time - minTime) / span, 18 + 132 * (descending ? fraction : 1 - fraction)];
+    return [67 + (canvas.width - 81) * (time - minTime) / span, 18 + 132 * (descending ? fraction : 1 - fraction)];
   });
   function draw() {
     const color = getComputedStyle(document.documentElement);
@@ -274,16 +307,25 @@ function lineChart(points, format, descending = false) {
     for (const [label, y] of [[descending ? low : high, 18], [descending ? high : low, 150]]) {
       ctx.fillText(format(label), 0, y + 5, 68);
       ctx.beginPath();
-      ctx.moveTo(72, y);
-      ctx.lineTo(782, y);
+      ctx.moveTo(67, y);
+      ctx.lineTo(canvas.width - 14, y);
       ctx.stroke();
     }
     ctx.strokeStyle = color.getPropertyValue('--accent');
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    coords.forEach(([x, y], index) => { if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    coords.forEach(([x, y], index) => {
+      if (index && points[index][0] - points[index - 1][0] <= maximumGap) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
     ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    for (const [x, y] of coords) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const index = Number(slider.value);
     const [x, y] = coords[index];
     ctx.fillStyle = ctx.strokeStyle;
@@ -297,6 +339,9 @@ function lineChart(points, format, descending = false) {
   canvas.setAttribute('aria-label', points.map(([time, value]) => when(time) + ' ' + format(value)).join(', '));
   slider.oninput = draw;
   box.append(canvas, slider, current);
+  if (points.some(([time], index) => index > 0 && time - points[index - 1][0] > maximumGap)) {
+    box.append(el('p', t('curveGap'), 'meta'));
+  }
   draw();
   return box;
 }
@@ -356,8 +401,17 @@ function showDetail(item) {
   if (!$('detail').open) $('detail').showModal();
 }
 function reset() { listLimit = 24; render(); }
-for (const id of ['region','category','language','source','order']) $(id).onchange = reset;
+for (const id of ['region','category','language','source','order','period']) $(id).onchange = reset;
 $('query').oninput = reset;
+$('healthLink').onclick = () => { $('health-panel').open = true; };
+$('reset').onclick = () => {
+  for (const id of ['query','region','category','language','source']) $(id).value = '';
+  $('period').value = '24';
+  $('order').value = 'recent';
+  ideasOnly = false;
+  $('query').focus();
+  reset();
+};
 $('all').onclick = () => { ideasOnly = false; reset(); };
 $('ideas').onclick = () => { ideasOnly = true; reset(); };
 $('more').onclick = () => { listLimit += 24; render(); $('items').children[listLimit - 24]?.focus(); };

@@ -4,20 +4,31 @@ const titleKey = row => row.source + '\n' + row.title;
 const hasHan = value => /\p{Script=Han}/u.test(value);
 
 export async function localizeKeywords(ai, storage, feeds, old) {
-  const known = new Map(old.feeds.flatMap(feed => feed.entries)
-    .filter(row => row.keywordZh || row.summaryZh)
-    .map(row => [titleKey(row), {
-      keywordZh: row.keywordZh,
-      summaryZh: row.description === undefined ? undefined : row.summaryZh,
-      evidence: row.description
-    }]));
+  const saved = await storage.get('keyword-memory') ?? [];
+  const known = new Map(saved);
+  for (const row of old.feeds.flatMap(feed => feed.entries)) {
+    if (!row.keywordZh && !row.summaryZh) continue;
+    const key = titleKey(row);
+    const prior = known.get(key);
+    known.set(key, {
+      keywordZh: row.keywordZh ?? prior?.keywordZh,
+      summaryZh: row.summaryZh ?? (prior?.evidence === row.description ? prior.summaryZh : undefined),
+      evidence: row.description,
+      seen: Date.now()
+    });
+  }
   const rows = feeds.flatMap(feed => feed.entries);
   const missing = new Map();
   for (const row of rows) {
     const existing = known.get(titleKey(row));
     if (existing?.keywordZh && !/\p{Script=Cyrillic}/u.test(existing.keywordZh)) row.keywordZh = existing.keywordZh;
-    if (existing?.summaryZh && existing.evidence === row.description) row.summaryZh = existing.summaryZh;
-    if (!row.keywordZh || !row.summaryZh) missing.set(titleKey(row), row);
+    if (row.source !== 'Apple App Store' && existing?.summaryZh && existing.evidence === row.description) row.summaryZh = existing.summaryZh;
+    if (row.source === 'Apple App Store') {
+      row.keywordZh ??= row.title;
+      row.summaryZh = '这款应用在当地 App Store 免费榜排名第 ' + row.rank + '。' + (row.description ? '发行方为 ' + row.description + '。' : '');
+    } else if (!row.keywordZh || !row.summaryZh) {
+      missing.set(titleKey(row), row);
+    }
   }
   if (!ai || !missing.size) return;
 
@@ -65,5 +76,12 @@ export async function localizeKeywords(ai, storage, feeds, old) {
     const generated = missing.get(titleKey(row));
     if (generated?.keywordZh) row.keywordZh = generated.keywordZh;
     if (generated?.summaryZh && generated.description === row.description) row.summaryZh = generated.summaryZh;
+    if ((row.keywordZh || row.summaryZh) && row.source !== 'Apple App Store') {
+      known.set(titleKey(row), { keywordZh: row.keywordZh, summaryZh: row.summaryZh, evidence: row.description, seen: Date.now() });
+    }
   }
+  const cutoff = Date.now() - 7 * 86400000;
+  const retained = [...known].filter(([, value]) => value.seen >= cutoff)
+    .sort(([, a], [, b]) => b.seen - a.seen).slice(0, 700);
+  await storage.put('keyword-memory', retained);
 }
