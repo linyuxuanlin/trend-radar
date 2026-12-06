@@ -73,9 +73,9 @@ function el(tag, value, className) {
   if (className) node.className = className;
   return node;
 }
-function setOptions(id, values, label) {
+function setOptions(id, values, label, initial = '') {
   const select = $(id);
-  const previous = select.value;
+  const previous = select.options.length ? select.value : initial;
   select.replaceChildren(new Option(t(id), ''), ...values.map(value => new Option(label(value), value)));
   select.value = values.includes(previous) ? previous : '';
   select.setAttribute('aria-label', t(id));
@@ -97,7 +97,7 @@ function applyLocale() {
   $('summary').setAttribute('aria-label', t('signals'));
   applyTheme();
   setOptions('region', [...new Set(state.feeds.map(feed => feed.region))].sort(), regionName);
-  setOptions('category', categories, t);
+  setOptions('category', categories, t, 'tech');
   setOptions('language', [...new Set(state.entries.map(item => item.language))].sort(), languageName);
   setOptions('source', [...new Set(state.feeds.map(feed => feed.source))].sort(), sourceName);
   const order = $('order');
