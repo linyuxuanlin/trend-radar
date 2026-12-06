@@ -60,9 +60,23 @@ function sources(http, token) {
   const feeds = new Map();
   const add = (id, source, region, load) => feeds.set(id, { id, source, region, load });
   const markets = { US:'en', GB:'en', CA:'en', AU:'en', HK:'zh', TW:'zh', SG:'en', JP:'ja', KR:'ko', IN:'en', DE:'de', FR:'fr', BR:'pt', MX:'es', ES:'es', ID:'id', VN:'vi', TH:'th', NL:'nl', IT:'it', PH:'en', ZA:'en', TR:'tr', AR:'es', MY:'ms', NZ:'en', CH:'de', SE:'sv', SA:'ar', AE:'ar' };
-  for (const [region, hint] of Object.entries(markets)) add('google-' + region, 'Google Trends', region, async () => {
-    const xml = await http('https://trends.google.com/trending/rss?geo=' + region, 'text');
-    if (!xml.includes('<rss')) throw new Error('Invalid RSS');
+  const googleHosts = ['trends.google.com', 'trends.google.co.uk', 'trends.google.co.jp', 'trends.google.com.au',
+    'trends.google.ca', 'trends.google.de', 'trends.google.fr', 'trends.google.com.hk', 'trends.google.com.tw', 'trends.google.co.in'];
+  for (const [marketIndex, [region, hint]] of Object.entries(markets).entries()) add('google-' + region, 'Google Trends', region, async () => {
+    let xml;
+    let lastError;
+    for (const index of [marketIndex, marketIndex + 3, marketIndex + 6]) {
+      try {
+        const host = googleHosts[index % googleHosts.length];
+        const response = await http('https://' + host + '/trending/rss?geo=' + region, 'text');
+        if (!response.includes('<rss') || !response.includes('<item>')) throw new Error('RSS did not contain trends');
+        xml = response;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!xml) throw lastError;
     return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 35).map(([, entry]) => {
       const title = text(tag(entry, 'title'));
       const tokens = value => new Set(value.toLowerCase().match(/[\p{Letter}\p{Number}]{3,}/gu) ?? []);
@@ -212,7 +226,8 @@ async function collect(feed, prior, now) {
     }) };
   } catch (error) {
     console.warn(feed.id + ' ' + error.message);
-    return { ...meta, updated: prior?.updated ?? null, entries: prior?.entries ?? [], failed: true };
+    return { ...meta, updated: prior?.updated ?? null, entries: prior?.entries ?? [], failed: true,
+      ...(prior?.origin && { origin: prior.origin }), issue: /HTTP \d{3}/.exec(error.message)?.[0] ?? 'Source unavailable' };
   }
 }
 

@@ -2,7 +2,7 @@ import { collectFeeds, feedCatalog, shardCount } from './scripts/sources.mjs';
 import { localizeKeywords } from './scripts/keywords.mjs';
 
 const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
-const snapshotFormat = 'keyword-summary-v2:' + feedCatalog;
+const snapshotFormat = 'source-recovery-v1:' + feedCatalog;
 const freshnessLimit = 45 * 60 * 1000;
 
 function fromGitHub() {
@@ -70,27 +70,40 @@ export class TrendSnapshots {
     const key = 'shard:' + shard;
     const local = await this.storage.get(key);
     if (local && local.time >= time) return Response.json(local);
-    let old = local ?? { feeds: [] };
-    if (!local || local.feeds.some(feed => feed.failed)) {
+    const old = local ?? { feeds: [] };
+    const snapshot = await collectFeeds({ old, shard });
+    let backupFeeds = [];
+    if (snapshot.feeds.some(feed => feed.failed)) {
       try {
         const upstream = await fromGitHub();
         if (upstream.ok) {
           const backup = await upstream.json();
-          const freshest = new Map(old.feeds.map(feed => [feed.id, feed]));
-          for (const feed of backup.feeds) {
-            const previous = freshest.get(feed.id);
-            if (!previous?.updated || (feed.updated && feed.updated > previous.updated)) {
-              freshest.set(feed.id, feed);
-            }
-          }
-          old = { feeds: [...freshest.values()] };
+          backupFeeds = backup.feeds;
+          const byId = new Map(backupFeeds.map(feed => [feed.id, feed]));
+          snapshot.feeds = snapshot.feeds.map(feed => {
+            if (!feed.failed) return feed;
+            const candidate = byId.get(feed.id);
+            if (!candidate?.updated || candidate.failed || candidate.updated <= (feed.updated ?? '') ||
+                Date.now() - Date.parse(candidate.updated) > freshnessLimit || !candidate.entries?.length) return feed;
+            const existing = new Map(feed.entries.map(row => [row.id, row]));
+            const entries = candidate.entries.map(row => {
+              const prev = existing.get(row.id);
+              if (!prev) return row;
+              const points = new Map([...row.history, ...prev.history].map(point => [point.at, point]));
+              return {
+                ...row,
+                firstSeen: row.firstSeen < prev.firstSeen ? row.firstSeen : prev.firstSeen,
+                history: [...points.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-32)
+              };
+            });
+            return { ...candidate, entries, origin: 'github' };
+          });
         }
       } catch (error) {
         console.warn('Could not load collection backup', error.message);
       }
     }
-    const snapshot = await collectFeeds({ old, shard });
-    await localizeKeywords(this.env.AI, this.storage, snapshot.feeds, { feeds: [...old.feeds, ...(local?.feeds ?? [])] });
+    await localizeKeywords(this.env.AI, this.storage, snapshot.feeds, { feeds: [...backupFeeds, ...old.feeds] });
     const result = await this.storage.transaction(async transaction => {
       const current = await transaction.get(key);
       if (current && current.time >= time) return current;
