@@ -2,7 +2,7 @@ import { collectFeeds, feedCatalog, shardCount } from './scripts/sources.mjs';
 import { localizeKeywords } from './scripts/keywords.mjs';
 
 const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
-const snapshotFormat = 'chinese-keywords-v1:' + feedCatalog;
+const snapshotFormat = 'chinese-keywords-v2:' + feedCatalog;
 const freshnessLimit = 45 * 60 * 1000;
 
 function fromGitHub() {
