@@ -156,3 +156,4 @@ dialog::backdrop { background: #080c1eb5; }
 .section-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .section-links a { color: var(--accent); min-height: 44px; display: inline-flex; align-items: center; padding-inline: 4px; }
 #activity-panel, #health-panel { scroll-margin-top: 14px; }
+.is-delayed { color: var(--warn); }

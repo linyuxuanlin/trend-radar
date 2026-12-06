@@ -5,7 +5,7 @@ const copy = {
     region:'所有地区', category:'所有类别', language:'所有语言', source:'所有来源', global:'全球社区',
     order:'排序方式', period:'时间范围', recent:'最新优先', ranked:'来源排名', rising:'近 2 小时排名升幅',
     hours6:'最近 6 小时', hours24:'最近 24 小时', hours48:'最近 48 小时', anyTime:'所有时间', reset:'清除筛选',
-    missingHistory:'采样中', rise:'上升', staleList:'暂未收到更新，正在显示上次快照。', dataAge:'快照',
+    feedsDelayed:'个分支延迟', lastFeed:'来源上次更新', missingHistory:'采样中', rise:'上升', staleList:'暂未收到更新，正在显示上次快照。', dataAge:'快照',
     chartLink:'曲线', sourceLink:'来源', curveGap:'曲线断开处表示缺少连续采样。',
     signals:'趋势条目', feeds:'可用来源', markets:'覆盖地区', opportunities:'需求线索', total:'条结果',
     ai:'人工智能', tech:'科技与开发', sports:'体育', finance:'商业与金融', culture:'文娱', life:'生活', other:'其他',
@@ -27,7 +27,7 @@ const copy = {
     region:'All regions', category:'All categories', language:'All languages', source:'All sources', global:'Global communities',
     order:'Sort order', period:'Time window', recent:'Newest first', ranked:'Source rank', rising:'Rank gain · 2 h',
     hours6:'Last 6 hours', hours24:'Last 24 hours', hours48:'Last 48 hours', anyTime:'Any time', reset:'Clear filters',
-    missingHistory:'Sampling', rise:'Up', staleList:'Update unavailable. Showing the previous snapshot.', dataAge:'Snapshot',
+    feedsDelayed:'feeds delayed', lastFeed:'Source last updated', missingHistory:'Sampling', rise:'Up', staleList:'Update unavailable. Showing the previous snapshot.', dataAge:'Snapshot',
     chartLink:'Chart', sourceLink:'Sources', curveGap:'Gaps indicate missing observations.',
     signals:'Trend entries', feeds:'Active sources', markets:'Markets', opportunities:'Demand signals', total:'results',
     ai:'Artificial intelligence', tech:'Tech & development', sports:'Sports', finance:'Business & finance', culture:'Entertainment', life:'Lifestyle', other:'Other',
@@ -201,7 +201,9 @@ function render() {
   const ready = Boolean(updated);
   const current = feeds.filter(feed => feed.updated && !feed.failed && Date.now() - Date.parse(feed.updated) < 3600000);
   const delayed = ready && (error || Date.now() - Date.parse(updated) > 30 * 60000);
-  $('stamp').textContent = ready ? (delayed ? t('staleList') + ' ' : '') + t('dataAge') + ' · ' + when(updated) : t(error ? 'error' : 'loading');
+  const late = feeds.length - current.length;
+  const stamp = t('dataAge') + ' · ' + (ready ? when(updated) : '') + (late ? ' · ' + number(late) + ' ' + t('feedsDelayed') : '');
+  $('stamp').textContent = ready ? (delayed ? t('staleList') + ' ' : '') + stamp : t(error ? 'error' : 'loading');
   $('stamp').classList.toggle('delayed', delayed);
   $('summary').replaceChildren(...[
     ['signals', entries.length], ['feeds', new Set(current.map(feed => feed.source)).size],
@@ -231,6 +233,7 @@ function render() {
     if (locale === 'zh' && item.language !== 'zh' && !item.keywordZh) {
       main.append(el('span', t('pending'), 'meta'));
     }
+    if (item.feedDelayed) main.append(el('span', t('lastFeed') + ' ' + when(item.feedUpdated), 'meta is-delayed'));
     if (locale === 'zh' && item.summaryZh) main.append(el('span', item.summaryZh, 'card-summary'));
     const figures = compactTrend(item);
     figures.append(el('span', metric(item), 'metric'));
@@ -396,7 +399,7 @@ function showDetail(item) {
     catch { window.getSelection()?.selectAllChildren(brief.querySelector('.prompt')); }
   };
   brief.append(el('h3', t('brief')), el('p', t('verify')), el('p', prompt, 'prompt'), button);
-  const timing = [item.published && t('date') + ' ' + when(item.published), t('observed') + ' ' + when(item.firstSeen)].filter(Boolean).join(' · ');
+  const timing = [item.published && t('date') + ' ' + when(item.published), t('observed') + ' ' + when(item.firstSeen), item.feedUpdated && t('lastFeed') + ' ' + when(item.feedUpdated)].filter(Boolean).join(' · ');
   $('detailContent').replaceChildren(title, el('p', trail, 'meta'), el('p', timing, 'meta'), source, context, history, brief);
   $('detail').setAttribute('aria-labelledby', title.id);
   if (!$('detail').open) $('detail').showModal();
@@ -440,7 +443,13 @@ async function refresh() {
     if (snapshot.updated === state.updated && !state.error) return;
     state = {
       ...snapshot,
-      entries: snapshot.feeds.flatMap(feed => Date.now() - Date.parse(feed.updated) < 72 * 3600000 ? (feed.entries ?? []) : [])
+      entries: snapshot.feeds.flatMap(feed => {
+        const age = Date.now() - Date.parse(feed.updated);
+        if (!Number.isFinite(age) || age >= 72 * 3600000) return [];
+        return (feed.entries ?? []).map(item => ({
+          ...item, feedUpdated: feed.updated, feedDelayed: Boolean(feed.failed) || age >= 3600000
+        }));
+      })
     };
     if (activeItem) activeItem = state.entries.find(item => item.id === activeItem.id) ?? activeItem;
     applyLocale();
