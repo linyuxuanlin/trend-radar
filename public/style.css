@@ -75,7 +75,7 @@ h2 { font-size: 1.12rem; }
 .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 0 20px 13px; }
 .filters input { grid-column: 1/-1; background: var(--surface); }
 .filters select, .filters input { padding-inline: 10px; min-width: 0; font-size: .9rem; }
-#reset { grid-column: span 2; justify-self: end; white-space: nowrap; font-size: .875rem; }
+#reset { margin-inline-start: auto; white-space: nowrap; font-size: .875rem; }
 .items { display: grid; }
 .card {
   text-align: start; width: 100%; min-height: 84px; display: grid; grid-template-columns: 29px minmax(0, 1fr) auto;

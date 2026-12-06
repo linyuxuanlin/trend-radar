@@ -15,7 +15,7 @@ const copy = {
     history:'来源排名变化', noHistory:'需要至少两次采集才能显示排名变化。', brief:'AI 产品验证提示词',
     copied:'已复制', copy:'复制提示词', theme:'切换亮色或暗色', selectLanguage:'Switch interface to English', context:'相关内容',
     date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
-    refresh:'检查更新', checking:'检查中…', activity:'新发现的关键词', activityNote:'按半小时统计当前筛选结果中首次被本站收录的条目。',
+    refresh:'检查更新', checking:'检查中…', activity:'新发现的关键词', activityNote:'过去 6 小时内，按半小时统计符合筛选条件的首次收录条目。',
     samples:'采集时间点', metricHistory:'来源热度变化', original:'原始标题', pending:'中文关键词待更新',
     explain:'发生了什么', sourceExcerpt:'来源提供的线索', summaryPending:'中文事件说明生成中，可先查看来源线索。', related:'查看相关报道', limitedContext:'榜单只提供了关键词或标题，具体背景可查看原始来源。',
     noCurve:'再积累一些采集记录后即可显示曲线。',
@@ -37,7 +37,7 @@ const copy = {
     history:'Rank history within source', noHistory:'Rank history requires at least two observations.', brief:'AI product validation prompt',
     copied:'Copied', copy:'Copy prompt', theme:'Switch light or dark mode', selectLanguage:'切换到中文', context:'Related context',
     date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
-    refresh:'Check for updates', checking:'Checking…', activity:'Newly discovered keywords', activityNote:'First observations of entries in the current selection, grouped into half-hour intervals.',
+    refresh:'Check for updates', checking:'Checking…', activity:'Newly discovered keywords', activityNote:'First observations in the current selection over the past six hours, grouped into half-hour intervals.',
     samples:'Observation time', metricHistory:'Source popularity history', original:'Original title', pending:'Chinese keyword pending',
     explain:'What happened', sourceExcerpt:'Source context', summaryPending:'A Chinese explanation is pending. Source context is available below.', related:'Read related coverage', limitedContext:'The chart provides a keyword or headline. Open the original source for more context.',
     noCurve:'The chart appears as more observations are collected.',
@@ -219,7 +219,7 @@ function render() {
   activityChart(rows);
   $('count').textContent = ready ? number(rows.length) + ' ' + t('total') : '';
   $('healthCount').textContent = ready ? number(current.length) + '/' + number(feeds.length) : '';
-  $('reset').disabled = !$('query').value && ['region','category','language','source'].every(id => !$(id).value)
+  $('reset').hidden = !$('query').value && ['region','category','language','source'].every(id => !$(id).value)
     && $('period').value === '24' && $('order').value === 'recent' && !ideasOnly;
   const cards = rows.slice(0, listLimit).map(item => {
     const card = el('button', null, 'card');
@@ -386,9 +386,10 @@ function showDetail(item) {
     context.prepend(original);
   }
   const brief = el('section', null, 'detail-section');
+  const evidence = item.summaryZh || item.description;
   const prompt = locale === 'zh'
-    ? '围绕「' + item.title + '」寻找可重复的用户问题。原始线索来自 ' + item.source + '（' + item.url + '）。区分事实和假设，明确目标用户、当前做法和痛点，提出一个最小 AI 产品，列出一周内的验证实验与放弃标准。'
-    : 'Find a recurring user problem behind “' + item.title + '”. The original signal is from ' + item.source + ' (' + item.url + '). Separate evidence from assumptions, identify target users and workarounds, propose one small AI product, and outline a one-week validation experiment and a stopping criterion.';
+    ? '围绕「' + item.title + '」寻找可重复的用户问题。原始线索来自 ' + item.source + '（' + item.url + '）。' + (evidence ? '来源背景：' + evidence + ' ' : '') + '区分事实和假设，明确目标用户、当前做法和痛点，提出一个最小 AI 产品，列出一周内的验证实验与放弃标准。'
+    : 'Find a recurring user problem behind “' + item.title + '”. The original signal is from ' + item.source + ' (' + item.url + '). ' + (item.description ? 'Source context: ' + item.description + ' ' : '') + 'Separate evidence from assumptions, identify target users and workarounds, propose one small AI product, and outline a one-week validation experiment and a stopping criterion.';
   const button = el('button', t('copy'));
   button.onclick = async () => {
     try { await navigator.clipboard.writeText(prompt); button.textContent = t('copied'); }

@@ -24,12 +24,11 @@
   <section class="workspace">
     <section class="results" aria-labelledby="results-title">
       <div class="section-head"><h2 id="results-title" data-t="discover">发现趋势</h2><nav class="section-links"><a href="#activity-panel" data-t="chartLink">曲线</a><a href="#health-panel" id="healthLink" data-t="sourceLink">来源</a><span id="count" aria-live="polite"></span></nav></div>
-      <div class="tabs"><button type="button" id="all" aria-pressed="true" data-t="all">全部趋势</button><button type="button" id="ideas" aria-pressed="false" data-t="ideas">需求线索</button></div>
+      <div class="tabs"><button type="button" id="all" aria-pressed="true" data-t="all">全部趋势</button><button type="button" id="ideas" aria-pressed="false" data-t="ideas">需求线索</button><button id="reset" type="button" hidden data-t="reset">清除筛选</button></div>
       <div class="filters">
         <input id="query" type="search" placeholder="搜索趋势" aria-label="搜索趋势">
         <select id="region"></select><select id="category"></select><select id="language"></select><select id="source"></select>
         <select id="period"></select><select id="order"></select>
-        <button id="reset" type="button" data-t="reset">清除筛选</button>
       </div>
       <div id="items" class="items"></div>
       <button type="button" class="more" id="more" hidden data-t="more">显示更多</button>
