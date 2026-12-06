@@ -214,6 +214,7 @@ async function collect(feed, prior, now) {
   const { load, ...meta } = feed;
   try {
     const entries = (await Promise.all((await load()).map((row, index) => item(feed, row, index)))).filter(row => row.title && row.url);
+    if (!entries.length && prior?.entries?.length) throw new Error('Source returned an empty board');
     const byId = new Map((prior?.entries ?? []).map(row => [row.id, row]));
     const seen = new Set();
     const retained = entries.filter(row => !seen.has(row.id) && seen.add(row.id));

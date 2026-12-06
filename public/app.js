@@ -8,7 +8,7 @@ const copy = {
     ai:'人工智能', tech:'科技与开发', sports:'体育', finance:'商业与金融', culture:'文娱', life:'生活', other:'其他',
     searches:'搜索', heat:'热度', comments:'评论', stars:'星标', views:'浏览', reactions:'互动', rank:'来源排名',
     updated:'采集于', loading:'正在加载数据…', error:'暂时无法读取趋势，请刷新重试。', empty:'当前筛选下没有趋势。',
-    online:'正常', partial:'部分延迟', stale:'已延迟', offline:'暂不可用', close:'关闭', open:'查看来源',
+    online:'正常', backup:'含备用采集', partial:'部分延迟', stale:'已延迟', offline:'暂不可用', close:'关闭', open:'查看来源',
     history:'来源排名变化', noHistory:'需要至少两次采集才能显示排名变化。', brief:'AI 产品验证提示词',
     copied:'已复制', copy:'复制提示词', theme:'切换亮色或暗色', selectLanguage:'Switch interface to English', context:'相关内容',
     date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
@@ -27,7 +27,7 @@ const copy = {
     ai:'Artificial intelligence', tech:'Tech & development', sports:'Sports', finance:'Business & finance', culture:'Entertainment', life:'Lifestyle', other:'Other',
     searches:'searches', heat:'heat', comments:'comments', stars:'stars', views:'views', reactions:'reactions', rank:'Source rank',
     updated:'Collected', loading:'Loading trends…', error:'Trends are temporarily unavailable. Refresh to try again.', empty:'No trends match these filters.',
-    online:'Current', partial:'Some delayed', stale:'Delayed', offline:'Unavailable', close:'Close', open:'View source',
+    online:'Current', backup:'Includes backup data', partial:'Some delayed', stale:'Delayed', offline:'Unavailable', close:'Close', open:'View source',
     history:'Rank history within source', noHistory:'Rank history requires at least two observations.', brief:'AI product validation prompt',
     copied:'Copied', copy:'Copy prompt', theme:'Switch light or dark mode', selectLanguage:'切换到中文', context:'Related context',
     date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
@@ -236,7 +236,10 @@ function render() {
     const live = current.filter(feed => feed.source === source).length;
     const status = live === group.length ? 'online' : live ? 'partial' : group.some(feed => feed.updated) ? 'stale' : 'offline';
     const row = el('div', null, 'source-row');
-    row.append(el('span', sourceName(source)), el('span', t(status) + (group.length > 1 ? ' ' + live + '/' + group.length : '')));
+    const backup = group.filter(feed => feed.origin === 'github').length;
+    const label = t(status) + (group.length > 1 ? ' ' + live + '/' + group.length : '') +
+      (backup ? ' · ' + t('backup') + ' ' + backup : '');
+    row.append(el('span', sourceName(source)), el('span', label));
     return row;
   }));
 }
