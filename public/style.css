@@ -107,3 +107,9 @@ dialog::backdrop { background: #050b16aa; }
 #activity input[type="range"], .detail-section input[type="range"] { width: 100%; min-height: 28px; accent-color: var(--accent); }
 .trend-panel output, .detail-section output { display: block; }
 .detail-section output + h3 { margin-top: 14px; }
+.card-trend { min-width: 72px; display: grid; justify-items: end; gap: 2px; }
+.mini-trend { width: 72px; height: 24px; }
+.card-trend .meta { margin: 0; font-size: .75rem; }
+.card-summary { display: block; color: var(--muted); margin-top: 5px; font-size: .85rem; line-height: 1.4; overflow-wrap: anywhere; }
+.detail-section details { margin-top: 8px; }
+.detail-section summary { cursor: pointer; }

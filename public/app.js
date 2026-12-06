@@ -14,6 +14,7 @@ const copy = {
     date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
     refresh:'检查更新', checking:'检查中…', activity:'关键词上榜曲线', activityNote:'当前筛选内仍在榜的关键词，按半小时统计曾上榜的条目数。',
     samples:'采集时间点', metricHistory:'来源热度变化', original:'原始标题', pending:'中文关键词待更新',
+    explain:'发生了什么', limitedContext:'榜单只提供了关键词或标题，具体背景可查看原始来源。',
     noCurve:'再积累一些采集记录后即可显示曲线。',
     estimate:'类别与标题语言为系统估计。热度指标采用各来源自身口径。'
   },
@@ -32,6 +33,7 @@ const copy = {
     date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
     refresh:'Check for updates', checking:'Checking…', activity:'Keyword chart activity', activityNote:'Tracked entries from the current selection observed on the charts in each half-hour interval.',
     samples:'Observation time', metricHistory:'Source popularity history', original:'Original title', pending:'Chinese keyword pending',
+    explain:'What happened', limitedContext:'The chart provides a keyword or headline. Open the original source for more context.',
     noCurve:'The chart appears as more observations are collected.',
     estimate:'Category and title language are estimated. Popularity metrics use each source’s own units.'
   }
@@ -107,7 +109,7 @@ function matches(row, ignoreCategory = false) {
     (ignoreCategory || !$('category').value || $('category').value === row.category) &&
     (!$('language').value || $('language').value === row.language) &&
     (!$('source').value || $('source').value === row.source) &&
-    (!query || [row.title, row.keywordZh ?? '', row.description, row.source, sourceName(row.source)].some(value => value.toLocaleLowerCase(local()).includes(query)));
+    (!query || [row.title, row.keywordZh ?? '', row.summaryZh ?? '', row.description, row.source, sourceName(row.source)].some(value => value.toLocaleLowerCase(local()).includes(query)));
 }
 const itemTime = item => Date.parse(item.published ?? item.firstSeen);
 const rankOrder = (a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.region.localeCompare(b.region);
@@ -135,6 +137,42 @@ function activityChart(rows) {
   const points = [...buckets].sort(([a], [b]) => a - b).map(([time, ids]) => [time, ids.size]);
   $('activity').replaceChildren(points.length > 1 ? lineChart(points, number) : el('p', t('noCurve'), 'meta'));
 }
+function popularityPoints(item) {
+  return item.history.filter(point => point.metricType === item.metricType && Number.isFinite(point.metric));
+}
+
+function compactTrend(item) {
+  const measured = popularityPoints(item);
+  const hasMetric = measured.length > 1;
+  const points = hasMetric ? measured : item.history;
+  const wrap = el('span', null, 'card-trend');
+  if (points.length < 2) return wrap;
+
+  const canvas = el('canvas', null, 'mini-trend');
+  canvas.width = 152;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  const stamps = points.map(point => Date.parse(point.at));
+  const data = points.map(point => hasMetric ? point.metric : -point.rank);
+  const lo = Math.min(...data);
+  const hi = Math.max(...data);
+  const range = Math.max(1, stamps.at(-1) - stamps[0]);
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let index = 0; index < data.length; index++) {
+    const x = 3 + (stamps[index] - stamps[0]) / range * 146;
+    const y = hi === lo ? 24 : 44 - (data[index] - lo) / (hi - lo) * 40;
+    if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  }
+  ctx.stroke();
+  const type = hasMetric ? t(item.metricType) : t('rank');
+  canvas.setAttribute('aria-hidden', 'true');
+  wrap.append(canvas, el('span', type, 'meta'));
+  return wrap;
+}
+
 function render() {
   const { feeds, entries, updated, error } = state;
   const ready = Boolean(updated);
@@ -155,7 +193,7 @@ function render() {
   const rows = shown.filter(row => matches(row));
   activityChart(rows);
   $('count').textContent = ready ? number(rows.length) + ' ' + t('total') : '';
-  $('items').replaceChildren(...rows.slice(0, listLimit).map(item => {
+  const cards = rows.slice(0, listLimit).map(item => {
     const card = el('button', null, 'card');
     card.type = 'button';
     const main = el('span');
@@ -164,10 +202,14 @@ function render() {
     if (locale === 'zh' && item.language !== 'zh' && !item.keywordZh) {
       main.append(el('span', t('pending'), 'meta'));
     }
-    card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, el('span', metric(item), 'metric'));
+    if (locale === 'zh' && item.summaryZh) main.append(el('span', item.summaryZh, 'card-summary'));
+    const figures = compactTrend(item);
+    figures.append(el('span', metric(item), 'metric'));
+    card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, figures);
     card.onclick = () => showDetail(item);
     return card;
-  }));
+  });
+  $('items').replaceChildren(...cards);
   if (!rows.length) $('items').append(el('p', t(ready ? 'empty' : error ? 'error' : 'loading'), 'empty'));
   $('more').hidden = rows.length <= listLimit;
   const totals = Object.fromEntries(categories.map(category => [category, 0]));
@@ -265,14 +307,20 @@ function showDetail(item) {
   source.target = '_blank';
   source.rel = 'noopener noreferrer';
   const context = el('section', null, 'detail-section');
-  if (item.description) context.append(el('h3', t('context')), el('p', item.description));
+  const explanation = locale === 'zh' ? item.summaryZh || item.description : item.description || item.summaryZh;
+  context.append(el('h3', t('explain')), el('p', explanation || t('limitedContext')));
+  if (item.summaryZh && item.description && explanation !== item.description) {
+    const originalContext = el('details');
+    originalContext.append(el('summary', t('context')), el('p', item.description));
+    context.append(originalContext);
+  }
   const history = el('section', null, 'detail-section');
   history.append(el('h3', t('history')));
   if (item.history.length > 1) {
     const ranks = item.history.map(point => [Date.parse(point.at), point.rank]);
     history.append(lineChart(ranks, value => '#' + value, true));
   } else history.append(el('p', t('noHistory')));
-  const observations = item.history.filter(point => point.metricType === item.metricType && Number.isFinite(point.metric));
+  const observations = popularityPoints(item);
   if (observations.length > 1) {
     history.append(el('h3', t('metricHistory') + ' · ' + t(item.metricType)),
       lineChart(observations.map(point => [Date.parse(point.at), point.metric]), number));
