@@ -36,7 +36,7 @@ async function item(feed, raw, index) {
   const digest = await crypto.subtle.digest('SHA-256', key);
   const identity = Array.from(new Uint8Array(digest, 0, 9), byte => byte.toString(16).padStart(2, '0')).join('');
   return {
-    id: identity, title, url, description: text(raw.description).slice(0, 280),
+    id: identity, title, url, relatedUrl: safeURL(raw.relatedUrl), description: text(raw.description).slice(0, 280),
     source: feed.source, region: feed.region, language: language(title, raw.hint),
     category: rules.find(([, rule]) => rule.test(title))?.[0] ?? raw.category ?? 'other',
     ...(raw.via && { via: raw.via }),
@@ -65,7 +65,9 @@ function sources(http, token) {
     if (!xml.includes('<rss')) throw new Error('Invalid RSS');
     return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 35).map(([, entry]) => {
       const title = text(tag(entry, 'title'));
-      return { title: tag(entry, 'title'), hint, url: 'https://trends.google.com/trending?geo=' + region + '&q=' + encodeURIComponent(title), description: tag(entry, 'ht:news_item_title'), published: tag(entry, 'pubDate'), metric: Number(tag(entry, 'ht:approx_traffic').replace(/\D/g, '')) || null, metricType: 'searches' };
+      const headlines = [...entry.matchAll(/<ht:news_item_title>([\s\S]*?)<\/ht:news_item_title>/g)].slice(0, 2)
+        .map(([, headline]) => text(headline)).filter(Boolean);
+      return { title: tag(entry, 'title'), hint, url: 'https://trends.google.com/trending?geo=' + region + '&q=' + encodeURIComponent(title), description: headlines.join(' · '), relatedUrl: text(tag(entry, 'ht:news_item_url')), published: tag(entry, 'pubDate'), metric: Number(tag(entry, 'ht:approx_traffic').replace(/\D/g, '')) || null, metricType: 'searches' };
     });
   });
   for (const kind of ['top', 'ask']) add('hn-' + kind, kind === 'ask' ? 'Ask HN' : 'Hacker News', 'GLOBAL', async () => {

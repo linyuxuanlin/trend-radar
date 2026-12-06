@@ -14,7 +14,7 @@ const copy = {
     date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
     refresh:'检查更新', checking:'检查中…', activity:'关键词上榜曲线', activityNote:'当前筛选内仍在榜的关键词，按半小时统计曾上榜的条目数。',
     samples:'采集时间点', metricHistory:'来源热度变化', original:'原始标题', pending:'中文关键词待更新',
-    explain:'发生了什么', limitedContext:'榜单只提供了关键词或标题，具体背景可查看原始来源。',
+    explain:'发生了什么', related:'查看相关报道', limitedContext:'榜单只提供了关键词或标题，具体背景可查看原始来源。',
     noCurve:'再积累一些采集记录后即可显示曲线。',
     estimate:'类别与标题语言为系统估计。热度指标采用各来源自身口径。'
   },
@@ -33,7 +33,7 @@ const copy = {
     date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
     refresh:'Check for updates', checking:'Checking…', activity:'Keyword chart activity', activityNote:'Tracked entries from the current selection observed on the charts in each half-hour interval.',
     samples:'Observation time', metricHistory:'Source popularity history', original:'Original title', pending:'Chinese keyword pending',
-    explain:'What happened', limitedContext:'The chart provides a keyword or headline. Open the original source for more context.',
+    explain:'What happened', related:'Read related coverage', limitedContext:'The chart provides a keyword or headline. Open the original source for more context.',
     noCurve:'The chart appears as more observations are collected.',
     estimate:'Category and title language are estimated. Popularity metrics use each source’s own units.'
   }
@@ -313,6 +313,13 @@ function showDetail(item) {
     const originalContext = el('details');
     originalContext.append(el('summary', t('context')), el('p', item.description));
     context.append(originalContext);
+  }
+  if (item.relatedUrl) {
+    const related = el('a', t('related'), 'link');
+    related.href = item.relatedUrl;
+    related.target = '_blank';
+    related.rel = 'noopener noreferrer';
+    context.append(related);
   }
   const history = el('section', null, 'detail-section');
   history.append(el('h3', t('history')));
