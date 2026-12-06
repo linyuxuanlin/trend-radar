@@ -2,7 +2,7 @@ import { collectFeeds, feedCatalog, shardCount } from './scripts/sources.mjs';
 import { localizeKeywords } from './scripts/keywords.mjs';
 
 const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
-const snapshotFormat = 'source-recovery-v3:' + feedCatalog;
+const snapshotFormat = 'source-recovery-v4:' + feedCatalog;
 const freshnessLimit = 45 * 60 * 1000;
 
 function fromGitHub() {
@@ -35,6 +35,8 @@ export class TrendSnapshots {
     }));
     const completed = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     if (completed.length) await this.storage.put(Object.fromEntries(completed));
+    const degraded = completed.length < shardCount || completed.some(([, snapshot]) => snapshot.feeds.some(feed => feed.failed));
+    if (degraded) await this.storage.setAlarm(Math.max(Date.now() + 1000, time + 5 * 60 * 1000));
     for (const result of results) {
       if (result.status === 'rejected') console.warn('Collection group failed', result.reason?.message);
     }
