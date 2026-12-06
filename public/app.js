@@ -142,7 +142,13 @@ function displayedEntries(entries) {
   return rows.sort(byTime);
 }
 const metric = item => item.metric == null ? '#' + item.rank : number(item.metric) + (item.metricType === 'searches' ? '+' : '') + ' ' + t(item.metricType);
-const keyword = item => locale === 'zh' ? item.keywordZh ?? item.title : item.title;
+const isChinese = value => Boolean(value && /\p{Script=Han}/u.test(value)
+  && !/[\p{Script=Cyrillic}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(value));
+const keyword = item => {
+  if (locale === 'en') return item.title;
+  if (isChinese(item.keywordZh)) return item.keywordZh;
+  return item.language === 'zh' && isChinese(item.title) ? item.title : t('pending');
+};
 function activityChart(rows) {
   const buckets = new Map();
   const interval = 30 * 60000;
@@ -230,9 +236,6 @@ function render() {
     const main = el('span');
     main.append(el('span', keyword(item), 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category),
       (item.published ? t('date') : t('observed')) + ' ' + when(itemTime(item))].join(' · '), 'meta'));
-    if (locale === 'zh' && item.language !== 'zh' && !item.keywordZh) {
-      main.append(el('span', t('pending'), 'meta'));
-    }
     if (item.feedDelayed) main.append(el('span', t('lastFeed') + ' ' + when(item.feedUpdated), 'meta is-delayed'));
     if (locale === 'zh' && item.summaryZh) main.append(el('span', item.summaryZh, 'card-summary'));
     const figures = compactTrend(item);
@@ -362,7 +365,7 @@ function showDetail(item) {
   context.append(el('h3', t('explain')), el('p', explanation || t(item.description ? 'summaryPending' : 'limitedContext')));
   if (item.description && explanation !== item.description) {
     const originalContext = el('details');
-    originalContext.open = !explanation;
+    originalContext.open = locale === 'en' && !explanation;
     originalContext.append(el('summary', t('sourceExcerpt')), el('p', item.description));
     context.append(originalContext);
   }
@@ -385,13 +388,14 @@ function showDetail(item) {
       lineChart(observations.map(point => [Date.parse(point.at), point.metric]), number));
   }
   if (keyword(item) !== item.title) {
-    const original = el('p', t('original') + ' · ' + item.title, 'meta');
-    context.prepend(original);
+    const original = el('details', null, 'original-title');
+    original.append(el('summary', t('original')), el('p', item.title));
+    context.append(original);
   }
   const brief = el('section', null, 'detail-section');
   const evidence = item.summaryZh || item.description;
   const prompt = locale === 'zh'
-    ? '围绕「' + item.title + '」寻找可重复的用户问题。原始线索来自 ' + item.source + '（' + item.url + '）。' + (evidence ? '来源背景：' + evidence + ' ' : '') + '区分事实和假设，明确目标用户、当前做法和痛点，提出一个最小 AI 产品，列出一周内的验证实验与放弃标准。'
+    ? '围绕「' + (item.keywordZh || item.title) + '」寻找可重复的用户问题。原始线索来自 ' + item.source + '（' + item.url + '）。' + (evidence ? '来源背景：' + evidence + ' ' : '') + '区分事实和假设，明确目标用户、当前做法和痛点，提出一个最小 AI 产品，列出一周内的验证实验与放弃标准。'
     : 'Find a recurring user problem behind “' + item.title + '”. The original signal is from ' + item.source + ' (' + item.url + '). ' + (item.description ? 'Source context: ' + item.description + ' ' : '') + 'Separate evidence from assumptions, identify target users and workarounds, propose one small AI product, and outline a one-week validation experiment and a stopping criterion.';
   const button = el('button', t('copy'));
   button.onclick = async () => {
