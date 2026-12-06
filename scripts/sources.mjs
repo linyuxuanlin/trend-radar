@@ -197,7 +197,7 @@ async function collect(feed, prior, now) {
       const prev = byId.get(row.id);
       const last = prev?.history?.at(-1);
       const history = [...(prev?.history ?? [])].filter(point => Date.parse(point.at) >= Date.now() - 48 * 3600000);
-      if (!last || Date.parse(now) - Date.parse(last.at) >= 10 * 60000) history.push({ at: now, rank: row.rank });
+      if (!last || Date.parse(now) - Date.parse(last.at) >= 10 * 60000) history.push({ at: now, rank: row.rank, metric: row.metric, metricType: row.metricType });
       return { ...row, firstSeen: prev?.firstSeen ?? now, history: history.slice(-32) };
     }) };
   } catch (error) {

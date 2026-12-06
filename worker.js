@@ -1,6 +1,8 @@
 import { collectFeeds, feedCatalog, shardCount } from './scripts/sources.mjs';
+import { localizeKeywords } from './scripts/keywords.mjs';
 
 const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
+const snapshotFormat = 'keywords-v1:' + feedCatalog;
 const freshnessLimit = 45 * 60 * 1000;
 
 function fromGitHub() {
@@ -29,8 +31,10 @@ export class TrendSnapshots {
       );
       if (!response.ok) throw new Error('Collection group ' + shard + ' returned ' + response.status);
       const snapshot = await response.json();
-      await this.storage.put('shard:' + shard, snapshot);
+      return ['shard:' + shard, snapshot];
     }));
+    const completed = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    if (completed.length) await this.storage.put(Object.fromEntries(completed));
     for (const result of results) {
       if (result.status === 'rejected') console.warn('Collection group failed', result.reason?.message);
     }
@@ -41,10 +45,10 @@ export class TrendSnapshots {
     if (url.pathname === '/latest') {
       let nextRefresh = await this.storage.getAlarm();
       const catalog = await this.storage.get('catalog');
-      if (nextRefresh === null || catalog !== feedCatalog) {
+      if (nextRefresh === null || catalog !== snapshotFormat) {
         nextRefresh = Date.now() + 1000;
         await this.storage.setAlarm(nextRefresh);
-        await this.storage.put('catalog', feedCatalog);
+        await this.storage.put('catalog', snapshotFormat);
       }
       const records = await this.storage.list({ prefix: 'shard:' });
       if (records.size !== shardCount) return new Response(null, { status: 503 });
@@ -86,6 +90,7 @@ export class TrendSnapshots {
       }
     }
     const snapshot = await collectFeeds({ old, shard });
+    await localizeKeywords(this.env.AI, this.storage, snapshot.feeds, { feeds: [...old.feeds, ...(local?.feeds ?? [])] });
     const result = await this.storage.transaction(async transaction => {
       const current = await transaction.get(key);
       if (current && current.time >= time) return current;
@@ -104,7 +109,7 @@ export default {
     }
 
     const cacheURL = new URL('/data.json', request.url);
-    cacheURL.searchParams.set('catalog', feedCatalog);
+    cacheURL.searchParams.set('catalog', snapshotFormat);
     const key = new Request(cacheURL);
     const cache = caches.default;
     const cached = await cache.match(key);

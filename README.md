@@ -17,3 +17,5 @@ python3 -m http.server --directory public 8080
 ```
 
 打开 http://localhost:8080。调整数据源后可从 Actions 手动运行 Refresh trend snapshots。自动更新写入 `snapshots` 分支，Cloudflare Worker 在云端快照不可用时读取该分支的快照，并短时缓存响应。更新界面时运行 `npx wrangler deploy`。
+
+中文版在云端采集时生成简体中文关键词，并保留原始标题。页面每分钟自动检查，也可手动检查。首页曲线按半小时统计当前筛选内条目的历史上榜记录，详情按来源展示排名及可用的热度历史。

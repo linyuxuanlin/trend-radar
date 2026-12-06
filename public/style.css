@@ -101,3 +101,9 @@ dialog::backdrop { background: #050b16aa; }
   .card { grid-template-columns: 27px minmax(0, 1fr) auto; gap: 7px; padding-inline: 8px; }
   .metric { max-width: 80px; }
 }
+.live-controls { display: grid; gap: 7px; justify-items: start; }
+.live-controls button { color: var(--hero-text); background: #ffffff13; border-color: #ffffff40; }
+.trend-panel { margin-block: 12px 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+#activity input[type="range"], .detail-section input[type="range"] { width: 100%; min-height: 28px; accent-color: var(--accent); }
+.trend-panel output, .detail-section output { display: block; }
+.detail-section output + h3 { margin-top: 14px; }

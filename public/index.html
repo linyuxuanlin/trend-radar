@@ -18,7 +18,7 @@
 <main class="shell">
   <section class="hero">
     <div><h1 data-t="title">趋势雷达</h1><p data-t="intro">追踪搜索热词和社区讨论，找到值得验证的 AI 产品方向。</p></div>
-    <div class="status" id="stamp" role="status"></div>
+    <div class="live-controls"><div class="status" id="stamp" role="status"></div><button id="refresh" type="button" data-t="refresh">检查更新</button></div>
   </section>
   <section class="summary" id="summary" aria-label="Overview"></section>
   <section class="workspace">
@@ -30,6 +30,11 @@
         <select id="region"></select><select id="category"></select><select id="language"></select><select id="source"></select>
         <select id="order"></select>
       </div>
+      <section class="trend-panel">
+        <h3 data-t="activity">关键词上榜曲线</h3>
+        <p class="meta" data-t="activityNote"></p>
+        <div id="activity"></div>
+      </section>
       <div id="items" class="items"></div>
       <button type="button" class="more" id="more" hidden data-t="more">显示更多</button>
     </div>

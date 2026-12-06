@@ -12,6 +12,9 @@ const copy = {
     history:'来源排名变化', noHistory:'需要至少两次采集才能显示排名变化。', brief:'AI 产品验证提示词',
     copied:'已复制', copy:'复制提示词', theme:'切换亮色或暗色', selectLanguage:'Switch interface to English', context:'相关内容',
     date:'来源日期', observed:'首次采集', verify:'先查找独立证据并确认需求是否反复出现，再决定是否开发。',
+    refresh:'检查更新', checking:'检查中…', activity:'关键词上榜曲线', activityNote:'当前筛选内仍在榜的关键词，按半小时统计曾上榜的条目数。',
+    samples:'采集时间点', metricHistory:'来源热度变化', original:'原始标题', pending:'中文关键词待更新',
+    noCurve:'再积累一些采集记录后即可显示曲线。',
     estimate:'类别与标题语言为系统估计。热度指标采用各来源自身口径。'
   },
   en: {
@@ -27,6 +30,9 @@ const copy = {
     history:'Rank history within source', noHistory:'Rank history requires at least two observations.', brief:'AI product validation prompt',
     copied:'Copied', copy:'Copy prompt', theme:'Switch light or dark mode', selectLanguage:'切换到中文', context:'Related context',
     date:'Source date', observed:'First collected', verify:'Find independent evidence and check whether the problem recurs before building.',
+    refresh:'Check for updates', checking:'Checking…', activity:'Keyword chart activity', activityNote:'Tracked entries from the current selection observed on the charts in each half-hour interval.',
+    samples:'Observation time', metricHistory:'Source popularity history', original:'Original title', pending:'Chinese keyword pending',
+    noCurve:'The chart appears as more observations are collected.',
     estimate:'Category and title language are estimated. Popularity metrics use each source’s own units.'
   }
 };
@@ -43,6 +49,7 @@ let state = { feeds: [], entries: [], updated: null, error: false };
 let listLimit = 24;
 let ideasOnly = false;
 let activeItem = null;
+let checking = false;
 const t = key => copy[locale][key];
 const local = () => locale === 'zh' ? 'zh-Hans' : 'en';
 const number = n => new Intl.NumberFormat(local()).format(n);
@@ -100,7 +107,7 @@ function matches(row, ignoreCategory = false) {
     (ignoreCategory || !$('category').value || $('category').value === row.category) &&
     (!$('language').value || $('language').value === row.language) &&
     (!$('source').value || $('source').value === row.source) &&
-    (!query || [row.title, row.description, row.source, sourceName(row.source)].some(value => value.toLocaleLowerCase(local()).includes(query)));
+    (!query || [row.title, row.keywordZh ?? '', row.description, row.source, sourceName(row.source)].some(value => value.toLocaleLowerCase(local()).includes(query)));
 }
 const itemTime = item => Date.parse(item.published ?? item.firstSeen);
 const rankOrder = (a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.region.localeCompare(b.region);
@@ -111,6 +118,23 @@ function displayedEntries(entries) {
     .sort((a, b) => itemTime(b) - itemTime(a) || rankOrder(a, b));
 }
 const metric = item => item.metric == null ? '#' + item.rank : number(item.metric) + (item.metricType === 'searches' ? '+' : '') + ' ' + t(item.metricType);
+const keyword = item => locale === 'zh' ? item.keywordZh ?? item.title : item.title;
+function activityChart(rows) {
+  const buckets = new Map();
+  const interval = 30 * 60000;
+  const cutoff = Date.now() - 6 * 3600000;
+  for (const item of rows) {
+    for (const point of item.history) {
+      const time = Date.parse(point.at);
+      if (time < cutoff) continue;
+      const bucket = Math.floor(time / interval) * interval;
+      if (!buckets.has(bucket)) buckets.set(bucket, new Set());
+      buckets.get(bucket).add(item.id);
+    }
+  }
+  const points = [...buckets].sort(([a], [b]) => a - b).map(([time, ids]) => [time, ids.size]);
+  $('activity').replaceChildren(points.length > 1 ? lineChart(points, number) : el('p', t('noCurve'), 'meta'));
+}
 function render() {
   const { feeds, entries, updated, error } = state;
   const ready = Boolean(updated);
@@ -129,13 +153,17 @@ function render() {
   $('ideas').setAttribute('aria-pressed', String(ideasOnly));
   const shown = displayedEntries(entries);
   const rows = shown.filter(row => matches(row));
+  activityChart(rows);
   $('count').textContent = ready ? number(rows.length) + ' ' + t('total') : '';
   $('items').replaceChildren(...rows.slice(0, listLimit).map(item => {
     const card = el('button', null, 'card');
     card.type = 'button';
     const main = el('span');
-    main.append(el('span', item.title, 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category),
+    main.append(el('span', keyword(item), 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category),
       (item.published ? t('date') : t('observed')) + ' ' + when(itemTime(item))].join(' · '), 'meta'));
+    if (locale === 'zh' && item.language !== 'zh' && !item.keywordZh) {
+      main.append(el('span', t('pending'), 'meta'));
+    }
     card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, el('span', metric(item), 'metric'));
     card.onclick = () => showDetail(item);
     return card;
@@ -170,43 +198,66 @@ function render() {
     return row;
   }));
 }
-function historyChart(history) {
+function lineChart(points, format, descending = false) {
+  const box = el('div');
   const canvas = el('canvas', null, 'spark');
-  canvas.width = 640;
+  canvas.width = 800;
   canvas.height = 170;
   const ctx = canvas.getContext('2d');
-  const points = history.map(p => [Date.parse(p.at), p.rank]);
+  const slider = el('input');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = String(points.length - 1);
+  slider.value = slider.max;
+  slider.setAttribute('aria-label', t('samples'));
+  const current = el('output', null, 'meta');
+  const values = points.map(([, value]) => value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
   const minTime = points[0][0];
-  const timeRange = Math.max(1, points.at(-1)[0] - minTime);
-  const maxRank = Math.max(2, ...points.map(p => p[1]));
-  const color = getComputedStyle(document.documentElement);
-  ctx.strokeStyle = color.getPropertyValue('--line');
-  ctx.fillStyle = color.getPropertyValue('--muted');
-  ctx.font = '17px system-ui';
-  for (const [label, y] of [[1, 18], [maxRank, 150]]) {
-    ctx.fillText('#' + label, 0, y + 5);
-    ctx.beginPath();
-    ctx.moveTo(48, y);
-    ctx.lineTo(630, y);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = color.getPropertyValue('--accent');
-  ctx.lineWidth = 4;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  points.forEach(([time, rank], index) => {
-    const x = 48 + 582 * (time - minTime) / timeRange;
-    const y = 18 + 132 * (rank - 1) / (maxRank - 1);
-    if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  const span = Math.max(1, points.at(-1)[0] - minTime);
+  const coords = points.map(([time, value]) => {
+    const fraction = high === low ? .5 : (value - low) / (high - low);
+    return [72 + 710 * (time - minTime) / span, 18 + 132 * (descending ? fraction : 1 - fraction)];
   });
-  ctx.stroke();
+  function draw() {
+    const color = getComputedStyle(document.documentElement);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = color.getPropertyValue('--line');
+    ctx.fillStyle = color.getPropertyValue('--muted');
+    ctx.font = '18px system-ui';
+    for (const [label, y] of [[descending ? low : high, 18], [descending ? high : low, 150]]) {
+      ctx.fillText(format(label), 0, y + 5, 68);
+      ctx.beginPath();
+      ctx.moveTo(72, y);
+      ctx.lineTo(782, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = color.getPropertyValue('--accent');
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    coords.forEach(([x, y], index) => { if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke();
+    const index = Number(slider.value);
+    const [x, y] = coords[index];
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    current.textContent = when(points[index][0]) + ' · ' + format(points[index][1]);
+    slider.setAttribute('aria-valuetext', current.textContent);
+  }
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', points.map(([time, rank]) => when(time) + ' #' + rank).join(', '));
-  return canvas;
+  canvas.setAttribute('aria-label', points.map(([time, value]) => when(time) + ' ' + format(value)).join(', '));
+  slider.oninput = draw;
+  box.append(canvas, slider, current);
+  draw();
+  return box;
 }
 function showDetail(item) {
   activeItem = item;
-  const title = el('h2', item.title, 'detail-title');
+  const title = el('h2', keyword(item), 'detail-title');
   title.id = 'detail-title';
   const trail = [sourceName(item.source), item.via && (locale === 'zh' ? '榜单由 ' + item.via + ' 提供' : 'Chart via ' + item.via), regionName(item.region), languageName(item.language), metric(item)].filter(Boolean).join(' · ');
   const source = el('a', t('open'), 'link');
@@ -218,8 +269,18 @@ function showDetail(item) {
   const history = el('section', null, 'detail-section');
   history.append(el('h3', t('history')));
   if (item.history.length > 1) {
-    history.append(historyChart(item.history), el('p', when(item.history[0].at) + ' – ' + when(item.history.at(-1).at), 'meta'));
+    const ranks = item.history.map(point => [Date.parse(point.at), point.rank]);
+    history.append(lineChart(ranks, value => '#' + value, true));
   } else history.append(el('p', t('noHistory')));
+  const observations = item.history.filter(point => point.metricType === item.metricType && Number.isFinite(point.metric));
+  if (observations.length > 1) {
+    history.append(el('h3', t('metricHistory') + ' · ' + t(item.metricType)),
+      lineChart(observations.map(point => [Date.parse(point.at), point.metric]), number));
+  }
+  if (keyword(item) !== item.title) {
+    const original = el('p', t('original') + ' · ' + item.title, 'meta');
+    context.prepend(original);
+  }
   const brief = el('section', null, 'detail-section');
   const prompt = locale === 'zh'
     ? '围绕「' + item.title + '」寻找可重复的用户问题。原始线索来自 ' + item.source + '（' + item.url + '）。区分事实和假设，明确目标用户、当前做法和痛点，提出一个最小 AI 产品，列出一周内的验证实验与放弃标准。'
@@ -242,7 +303,7 @@ $('all').onclick = () => { ideasOnly = false; reset(); };
 $('ideas').onclick = () => { ideasOnly = true; reset(); };
 $('more').onclick = () => { listLimit += 24; render(); $('items').children[listLimit - 24]?.focus(); };
 $('locale').onclick = () => { locale = locale === 'zh' ? 'en' : 'zh'; storage.set('locale', locale); applyLocale(); };
-$('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; storage.set('theme', theme); applyTheme(); };
+$('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; storage.set('theme', theme); applyTheme(); render(); if (activeItem) showDetail(activeItem); };
 $('close').onclick = () => $('detail').close();
 $('detail').onclose = () => { activeItem = null; };
 applyLocale();
@@ -256,18 +317,29 @@ async function loadSnapshot() {
   return response.json();
 }
 async function refresh() {
+  if (checking) return;
+  checking = true;
+  $('refresh').disabled = true;
+  $('refresh').textContent = t('checking');
   try {
     const snapshot = await loadSnapshot();
-    if (snapshot.updated === state.updated) { render(); return; }
+    if (snapshot.updated === state.updated && !state.error) return;
     state = {
       ...snapshot,
       entries: snapshot.feeds.flatMap(feed => Date.now() - Date.parse(feed.updated) < 72 * 3600000 ? (feed.entries ?? []) : [])
     };
+    if (activeItem) activeItem = state.entries.find(item => item.id === activeItem.id) ?? activeItem;
     applyLocale();
   } catch {
     state.error = true;
     render();
+  } finally {
+    checking = false;
+    $('refresh').disabled = false;
+    $('refresh').textContent = t('refresh');
   }
 }
+$('refresh').onclick = refresh;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 refresh();
 setInterval(refresh, 60000);

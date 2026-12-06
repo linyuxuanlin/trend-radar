@@ -10,6 +10,7 @@
   "routes": [{ "pattern": "trends.wiki-power.com", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
+  "ai": { "binding": "AI" },
   "durable_objects": {
     "bindings": [{ "name": "TREND_SNAPSHOTS", "class_name": "TrendSnapshots" }]
   },
