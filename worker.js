@@ -1,4 +1,4 @@
-import { collectFeeds, shardCount } from './scripts/sources.mjs';
+import { collectFeeds, feedCatalog, shardCount } from './scripts/sources.mjs';
 
 const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
 const freshnessLimit = 45 * 60 * 1000;
@@ -40,9 +40,11 @@ export class TrendSnapshots {
     const url = new URL(request.url);
     if (url.pathname === '/latest') {
       let nextRefresh = await this.storage.getAlarm();
-      if (nextRefresh === null) {
+      const catalog = await this.storage.get('catalog');
+      if (nextRefresh === null || catalog !== feedCatalog) {
         nextRefresh = Date.now() + 1000;
         await this.storage.setAlarm(nextRefresh);
+        await this.storage.put('catalog', feedCatalog);
       }
       const records = await this.storage.list({ prefix: 'shard:' });
       if (records.size !== shardCount) return new Response(null, { status: 503 });
@@ -101,7 +103,9 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
-    const key = new Request(new URL('/data.json', request.url));
+    const cacheURL = new URL('/data.json', request.url);
+    cacheURL.searchParams.set('catalog', feedCatalog);
+    const key = new Request(cacheURL);
     const cache = caches.default;
     const cached = await cache.match(key);
     if (cached) return cached;

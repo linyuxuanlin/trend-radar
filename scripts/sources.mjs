@@ -184,6 +184,8 @@ function sources(http, token) {
   return [...feeds.values()];
 }
 
+export const feedCatalog = sources().map(feed => feed.id).join(',');
+
 async function collect(feed, prior, now) {
   const { load, ...meta } = feed;
   try {
