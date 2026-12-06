@@ -47,7 +47,7 @@ const number = n => new Intl.NumberFormat(local()).format(n);
 const when = iso => new Intl.DateTimeFormat(local(), { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }).format(new Date(iso));
 const regionName = code => code === 'GLOBAL' ? t('global') : new Intl.DisplayNames(local(), { type:'region' }).of(code);
 const sourceName = source => locale === 'zh' ? ({
-  'Google Trends': 'Google 趋势', 'Baidu Hot Search': '百度热搜', 'Apple App Store': 'App Store 免费榜', Wikipedia: '维基百科'
+  'Google Trends': 'Google 趋势', 'Baidu Hot Search': '百度热搜', 'Apple App Store': 'App Store 免费榜', Wikipedia: '维基百科', Weibo: '微博', Douyin: '抖音', Zhihu: '知乎', Xiaohongshu: '小红书'
 }[source] ?? source) : source;
 const languageName = code => code === 'other' ? t('other') : new Intl.DisplayNames(local(), { type:'language' }).of(code);
 function el(tag, value, className) {
@@ -191,7 +191,7 @@ function showDetail(item) {
   activeItem = item;
   const title = el('h2', item.title, 'detail-title');
   title.id = 'detail-title';
-  const trail = [sourceName(item.source), regionName(item.region), languageName(item.language), metric(item)].join(' · ');
+  const trail = [sourceName(item.source), item.via && (locale === 'zh' ? '榜单由 ' + item.via + ' 提供' : 'Chart via ' + item.via), regionName(item.region), languageName(item.language), metric(item)].filter(Boolean).join(' · ');
   const source = el('a', t('open'), 'link');
   source.href = item.url;
   source.target = '_blank';

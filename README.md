@@ -4,6 +4,8 @@
 
 Google Trends 按地区抓取 RSS。百度热搜覆盖中国大陆，Apple App Store 提供商店地区榜单。Hacker News、Ask HN、V2EX、Bluesky、GitHub、Lobsters、DEV、Wikipedia 和 Product Hunt 的条目标记为全球。地区、类别和标题语言可独立筛选。类别与标题语言使用规则推断。需求线索选取包含求助、寻找替代和操作方法等表达的标题。详情显示来源指标、时间、站内收集的排名轨迹以及可复制的验证提示词。
 
+微博、抖音和知乎优先读取 [60s API](https://60s.viki.moe/)，并在接口不可用时读取 [锐榜](https://www.vrank.cn/) 的公开榜单。小红书使用锐榜。上线条目显示榜单提供方，并链接到平台原帖或平台搜索。
+
 ## 本地运行
 
 需要 Node.js 22。网络代理环境若 Node fetch 无法直连，可使用 Curl。

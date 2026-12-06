@@ -39,6 +39,7 @@ async function item(feed, raw, index) {
     id: identity, title, url, description: text(raw.description).slice(0, 280),
     source: feed.source, region: feed.region, language: language(title, raw.hint),
     category: rules.find(([, rule]) => rule.test(title))?.[0] ?? raw.category ?? 'other',
+    ...(raw.via && { via: raw.via }),
     intent: raw.intent ?? intent(title), metric: raw.metric ?? null, metricType: raw.metricType ?? 'rank',
     rank: index + 1, published: raw.published && Number.isFinite(Date.parse(raw.published)) ? new Date(raw.published).toISOString() : null
   };
@@ -142,6 +143,42 @@ function sources(http, token) {
           hint, published: app.releaseDate, category: 'tech'
         }));
       }
+    });
+  }
+  const publicBoards = [
+    { id: 'weibo', source: 'Weibo', heading: '微博热搜榜', search: 'https://s.weibo.com/weibo?q=' },
+    { id: 'douyin', source: 'Douyin', heading: '抖音热点榜', search: 'https://www.douyin.com/search/' },
+    { id: 'zhihu', source: 'Zhihu', heading: '知乎热榜', search: 'https://www.zhihu.com/search?type=content&q=' },
+    { id: 'xiaohongshu', source: 'Xiaohongshu', heading: '小红书热点榜', search: 'https://www.xiaohongshu.com/search_result?keyword=' }
+  ];
+  let publicPage;
+  for (const { id, source, heading, search } of publicBoards) {
+    add(id, source, 'CN', async () => {
+      if (id !== 'xiaohongshu') {
+        try {
+          const data = await http('https://60s.viki.moe/v2/' + id);
+          const rows = Array.isArray(data.data) ? data.data.filter(row => row.title && safeURL(row.link)) : [];
+          if (data.code !== 200 || !rows.length) throw new Error('Invalid 60s board');
+          return rows.slice(0, 25).map(row => ({
+            title: row.title, url: row.link, hint: 'zh', via: '60s API',
+            metric: Number(row.hot_value) || null, metricType: 'heat'
+          }));
+        } catch (error) {
+          console.warn(id + ' primary board: ' + error.message);
+        }
+      }
+      publicPage ??= http('https://www.vrank.cn/', 'text');
+      const html = await publicPage;
+      const marker = '<section><h2>' + heading + '</h2>';
+      const start = html.indexOf(marker);
+      const end = html.indexOf('</section>', start);
+      if (start < 0 || end < 0) throw new Error('Public board unavailable');
+      const rows = Array.from(html.slice(start, end).matchAll(/<li><span>\d+\.<\/span>([\s\S]*?)<\/li>/g),
+        ([, label]) => text(label)).filter(Boolean);
+      if (!rows.length) throw new Error('Public board is empty');
+      return rows.slice(0, 25).map(title => ({
+        title, url: search + encodeURIComponent(title), hint: 'zh', via: 'VRank'
+      }));
     });
   }
   return [...feeds.values()];
