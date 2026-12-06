@@ -14,15 +14,16 @@ export async function localizeKeywords(ai, storage, feeds, old) {
 
   const day = new Date().toISOString().slice(0, 10);
   const budget = await storage.get('keyword-budget');
-  let used = budget?.day === day ? budget.used : 0;
+  const used = budget?.day === day ? budget.used : 0;
   const pending = [...recent.values()].sort((a, b) => {
     const ta = Date.parse(a.published ?? a.firstSeen);
     const tb = Date.parse(b.published ?? b.firstSeen);
     return tb - ta || a.rank - b.rank;
   });
-  for (let offset = 0; offset < Math.min(pending.length, 36) && used < 45; offset += 12) {
-    const batch = pending.slice(offset, offset + 12);
-    await storage.put('keyword-budget', { day, used: ++used });
+  const count = Math.max(0, Math.min(12, 45 - used, Math.ceil(pending.length / 12)));
+  const batches = Array.from({ length: count }, (_, index) => pending.slice(index * 12, index * 12 + 12));
+  if (count) await storage.put('keyword-budget', { day, used: used + count });
+  async function translate(batch) {
     try {
       const result = await ai.run('@cf/meta/llama-3.1-8b-instruct-fast', {
         messages: [
@@ -32,7 +33,7 @@ export async function localizeKeywords(ai, storage, feeds, old) {
         response_format: { type: 'json_object' }, max_tokens: 450, temperature: 0.1
       });
       const value = typeof result.response === 'string' ? JSON.parse(result.response) : result.response;
-      if (!Array.isArray(value?.keywords) || value.keywords.length !== batch.length) continue;
+      if (!Array.isArray(value?.keywords) || value.keywords.length !== batch.length) return;
       batch.forEach((row, index) => {
         const keyword = value.keywords[index];
         if (typeof keyword === 'string' && keyword.trim() && keyword.length <= 60 && /\p{Script=Han}/u.test(keyword) && !/\p{Script=Cyrillic}/u.test(keyword)) {
@@ -41,8 +42,10 @@ export async function localizeKeywords(ai, storage, feeds, old) {
       });
     } catch (error) {
       console.warn('Keyword generation failed', error.message);
-      break;
     }
+  }
+  for (let offset = 0; offset < batches.length; offset += 3) {
+    await Promise.all(batches.slice(offset, offset + 3).map(translate));
   }
   for (const feed of feeds) {
     for (const row of feed.entries) {
