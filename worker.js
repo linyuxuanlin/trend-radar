@@ -2,7 +2,7 @@ import { collectFeeds, feedCatalog, shardCount } from './scripts/sources.mjs';
 import { localizeKeywords } from './scripts/keywords.mjs';
 
 const githubSnapshot = 'https://raw.githubusercontent.com/linyuxuanlin/trend-radar/refs/heads/snapshots/public/data.json';
-const snapshotFormat = 'source-recovery-v2:' + feedCatalog;
+const snapshotFormat = 'source-recovery-v3:' + feedCatalog;
 const freshnessLimit = 45 * 60 * 1000;
 
 function fromGitHub() {
@@ -83,8 +83,12 @@ export class TrendSnapshots {
           snapshot.feeds = snapshot.feeds.map(feed => {
             if (!feed.failed) return feed;
             const candidate = byId.get(feed.id);
-            if (!candidate?.updated || candidate.failed || candidate.updated <= (feed.updated ?? '') ||
+            if (!candidate?.updated || candidate.failed || candidate.updated < (feed.updated ?? '') ||
                 Date.now() - Date.parse(candidate.updated) > freshnessLimit || !candidate.entries?.length) return feed;
+            if (candidate.updated === feed.updated && feed.origin === 'github') {
+              const { failed, issue, ...retained } = feed;
+              return retained;
+            }
             const existing = new Map(feed.entries.map(row => [row.id, row]));
             const entries = candidate.entries.map(row => {
               const prev = existing.get(row.id);
