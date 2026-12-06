@@ -3,6 +3,7 @@ const copy = {
     title:'趋势雷达', intro:'追踪搜索热词和社区讨论，找到值得验证的 AI 产品方向。', discover:'发现趋势',
     all:'全部趋势', ideas:'需求线索', categories:'类别分布', sources:'来源状态', more:'显示更多', search:'搜索趋势',
     region:'所有地区', category:'所有类别', language:'所有语言', source:'所有来源', global:'全球社区',
+    order:'显示顺序', recent:'最近 24 小时', ranked:'全部 · 按来源排名',
     signals:'趋势条目', feeds:'可用来源', markets:'覆盖地区', opportunities:'需求线索', total:'条结果',
     ai:'人工智能', tech:'科技与开发', sports:'体育', finance:'商业与金融', culture:'文娱', life:'生活', other:'其他',
     searches:'搜索', heat:'热度', comments:'评论', stars:'星标', views:'浏览', reactions:'互动', rank:'来源排名',
@@ -17,6 +18,7 @@ const copy = {
     title:'Trend Radar', intro:'Track search spikes and community discussions to find AI product ideas worth testing.', discover:'Explore trends',
     all:'All trends', ideas:'Demand signals', categories:'Category breakdown', sources:'Source health', more:'Show more', search:'Search trends',
     region:'All regions', category:'All categories', language:'All languages', source:'All sources', global:'Global communities',
+    order:'Display order', recent:'Last 24 hours', ranked:'All · source rank',
     signals:'Trend entries', feeds:'Active sources', markets:'Markets', opportunities:'Demand signals', total:'results',
     ai:'Artificial intelligence', tech:'Tech & development', sports:'Sports', finance:'Business & finance', culture:'Entertainment', life:'Lifestyle', other:'Other',
     searches:'searches', heat:'heat', comments:'comments', stars:'stars', views:'views', reactions:'reactions', rank:'Source rank',
@@ -83,6 +85,11 @@ function applyLocale() {
   setOptions('category', categories, t);
   setOptions('language', [...new Set(state.entries.map(item => item.language))].sort(), languageName);
   setOptions('source', [...new Set(state.feeds.map(feed => feed.source))].sort(), sourceName);
+  const order = $('order');
+  const previousOrder = order.value || 'recent';
+  order.replaceChildren(new Option(t('recent'), 'recent'), new Option(t('ranked'), 'ranked'));
+  order.value = previousOrder;
+  order.setAttribute('aria-label', t('order'));
   render();
   if (activeItem) showDetail(activeItem);
 }
@@ -94,6 +101,14 @@ function matches(row, ignoreCategory = false) {
     (!$('language').value || $('language').value === row.language) &&
     (!$('source').value || $('source').value === row.source) &&
     (!query || [row.title, row.description, row.source, sourceName(row.source)].some(value => value.toLocaleLowerCase(local()).includes(query)));
+}
+const itemTime = item => Date.parse(item.published ?? item.firstSeen);
+const rankOrder = (a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.region.localeCompare(b.region);
+function displayedEntries(entries) {
+  if ($('order').value === 'ranked') return [...entries].sort(rankOrder);
+  const now = Date.now();
+  return entries.filter(item => itemTime(item) >= now - 86400000 && itemTime(item) <= now)
+    .sort((a, b) => itemTime(b) - itemTime(a) || rankOrder(a, b));
 }
 const metric = item => item.metric == null ? '#' + item.rank : number(item.metric) + (item.metricType === 'searches' ? '+' : '') + ' ' + t(item.metricType);
 function render() {
@@ -112,13 +127,15 @@ function render() {
   }));
   $('all').setAttribute('aria-pressed', String(!ideasOnly));
   $('ideas').setAttribute('aria-pressed', String(ideasOnly));
-  const rows = entries.filter(row => matches(row));
+  const shown = displayedEntries(entries);
+  const rows = shown.filter(row => matches(row));
   $('count').textContent = ready ? number(rows.length) + ' ' + t('total') : '';
   $('items').replaceChildren(...rows.slice(0, listLimit).map(item => {
     const card = el('button', null, 'card');
     card.type = 'button';
     const main = el('span');
-    main.append(el('span', item.title, 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category)].join(' · '), 'meta'));
+    main.append(el('span', item.title, 'topic'), el('span', [sourceName(item.source), regionName(item.region), t(item.category),
+      (item.published ? t('date') : t('observed')) + ' ' + when(itemTime(item))].join(' · '), 'meta'));
     card.append(el('span', String(item.rank).padStart(2, '0'), 'rank'), main, el('span', metric(item), 'metric'));
     card.onclick = () => showDetail(item);
     return card;
@@ -126,7 +143,7 @@ function render() {
   if (!rows.length) $('items').append(el('p', t(ready ? 'empty' : error ? 'error' : 'loading'), 'empty'));
   $('more').hidden = rows.length <= listLimit;
   const totals = Object.fromEntries(categories.map(category => [category, 0]));
-  entries.filter(row => matches(row, true)).forEach(row => totals[row.category]++);
+  shown.filter(row => matches(row, true)).forEach(row => totals[row.category]++);
   const maximum = Math.max(1, ...Object.values(totals));
   const bars = categories.map(category => {
     const button = el('button', null, 'bar');
@@ -219,7 +236,7 @@ function showDetail(item) {
   if (!$('detail').open) $('detail').showModal();
 }
 function reset() { listLimit = 24; render(); }
-for (const id of ['region','category','language','source']) $(id).onchange = reset;
+for (const id of ['region','category','language','source','order']) $(id).onchange = reset;
 $('query').oninput = reset;
 $('all').onclick = () => { ideasOnly = false; reset(); };
 $('ideas').onclick = () => { ideasOnly = true; reset(); };
@@ -244,8 +261,7 @@ async function refresh() {
     if (snapshot.updated === state.updated) { render(); return; }
     state = {
       ...snapshot,
-      entries: snapshot.feeds.flatMap(feed => (feed.entries ?? []).filter(row => Date.now() - Date.parse(feed.updated) < 72 * 3600000))
-        .sort((a, b) => a.rank - b.rank || a.source.localeCompare(b.source) || a.region.localeCompare(b.region))
+      entries: snapshot.feeds.flatMap(feed => Date.now() - Date.parse(feed.updated) < 72 * 3600000 ? (feed.entries ?? []) : [])
     };
     applyLocale();
   } catch {
