@@ -65,9 +65,17 @@ function sources(http, token) {
     if (!xml.includes('<rss')) throw new Error('Invalid RSS');
     return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 35).map(([, entry]) => {
       const title = text(tag(entry, 'title'));
-      const headlines = [...entry.matchAll(/<ht:news_item_title>([\s\S]*?)<\/ht:news_item_title>/g)].slice(0, 2)
-        .map(([, headline]) => text(headline)).filter(Boolean);
-      return { title: tag(entry, 'title'), hint, url: 'https://trends.google.com/trending?geo=' + region + '&q=' + encodeURIComponent(title), description: headlines.join(' · '), relatedUrl: text(tag(entry, 'ht:news_item_url')), published: tag(entry, 'pubDate'), metric: Number(tag(entry, 'ht:approx_traffic').replace(/\D/g, '')) || null, metricType: 'searches' };
+      const tokens = value => new Set(value.toLowerCase().match(/[\p{Letter}\p{Number}]{3,}/gu) ?? []);
+      const terms = [...tokens(title)].filter(word => !/^20\d{2}$/.test(word));
+      const news = [...entry.matchAll(/<ht:news_item>([\s\S]*?)<\/ht:news_item>/g)].flatMap(([, block]) => {
+        const headline = text(tag(block, 'ht:news_item_title'));
+        const words = tokens(headline);
+        const matches = terms.filter(term => words.has(term)).length;
+        const directMatch = title.length >= 3 && headline.toLowerCase().includes(title.toLowerCase());
+        return directMatch || (matches >= Math.min(2, terms.length) && matches > 0)
+          ? [{ headline, url: text(tag(block, 'ht:news_item_url')) }] : [];
+      }).slice(0, 2);
+      return { title: tag(entry, 'title'), hint, url: 'https://trends.google.com/trending?geo=' + region + '&q=' + encodeURIComponent(title), description: news.map(item => item.headline).join(' · '), relatedUrl: news[0]?.url, published: tag(entry, 'pubDate'), metric: Number(tag(entry, 'ht:approx_traffic').replace(/\D/g, '')) || null, metricType: 'searches' };
     });
   });
   for (const kind of ['top', 'ask']) add('hn-' + kind, kind === 'ask' ? 'Ask HN' : 'Hacker News', 'GLOBAL', async () => {
@@ -199,7 +207,7 @@ async function collect(feed, prior, now) {
       const prev = byId.get(row.id);
       const last = prev?.history?.at(-1);
       const history = [...(prev?.history ?? [])].filter(point => Date.parse(point.at) >= Date.now() - 48 * 3600000);
-      if (!last || Date.parse(now) - Date.parse(last.at) >= 10 * 60000) history.push({ at: now, rank: row.rank, metric: row.metric, metricType: row.metricType });
+      if (!last || Date.parse(now) - Date.parse(last.at) >= 5 * 60000) history.push({ at: now, rank: row.rank, metric: row.metric, metricType: row.metricType });
       return { ...row, firstSeen: prev?.firstSeen ?? now, history: history.slice(-32) };
     }) };
   } catch (error) {
